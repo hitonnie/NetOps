@@ -1,0 +1,93 @@
+name: Package the Windows installer
+
+on:
+  push:
+    branches: [netops-source]
+    paths: [.github/workflows/netops-windows.yml]
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: windows-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 4370aab326985f8560c1eadf38ea959d2a62f613
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm test
+      - run: npm version 1.0.2 --no-git-tag-version --ignore-scripts
+      - run: npm run dist:win -- --publish never
+        env:
+          CSC_IDENTITY_AUTO_DISCOVERY: "false"
+      - name: Verify Windows shortcuts
+        shell: pwsh
+        run: |
+          $installer = (Resolve-Path -LiteralPath 'release/NetOps-Setup-1.0.2.exe').Path
+          $location = Join-Path $env:RUNNER_TEMP 'NetOpsShortcutTest'
+          $desktop = Join-Path ([Environment]::GetFolderPath('DesktopDirectory')) 'NetOps.lnk'
+          $startMenu = Join-Path ([Environment]::GetFolderPath('Programs')) 'NetOps.lnk'
+          $game = Join-Path $location 'NetOps.exe'
+          $shell = New-Object -ComObject WScript.Shell
+
+          function Install-NetOps {
+            $arguments = "/S /currentuser /D=$location"
+            $process = Start-Process -FilePath $installer -ArgumentList $arguments -Wait -PassThru -WindowStyle Hidden
+            if ($process.ExitCode -ne 0) {
+              throw "NetOps installer returned $($process.ExitCode)."
+            }
+          }
+
+          function Test-NetOpsShortcut([string] $shortcut) {
+            if (!(Test-Path -LiteralPath $shortcut -PathType Leaf)) {
+              throw "Missing shortcut: $shortcut"
+            }
+            $target = $shell.CreateShortcut($shortcut).TargetPath
+            if ($target -ne $game -or !(Test-Path -LiteralPath $target -PathType Leaf)) {
+              throw "Invalid shortcut target: $target"
+            }
+            Write-Host "Verified $shortcut"
+          }
+
+          Install-NetOps
+          Test-NetOpsShortcut $desktop
+          Test-NetOpsShortcut $startMenu
+          Remove-Item -LiteralPath $desktop
+          Install-NetOps
+          Test-NetOpsShortcut $desktop
+          Test-NetOpsShortcut $startMenu
+      - name: Create installer checksum
+        shell: pwsh
+        run: |
+          $file = 'release/NetOps-Setup-1.0.2.exe'
+          $hash = (Get-FileHash -Algorithm SHA256 -LiteralPath $file).Hash.ToLowerInvariant()
+          Set-Content -LiteralPath release/SHA256SUMS.txt -Value "$hash  NetOps-Setup-1.0.2.exe" -Encoding ascii
+      - uses: actions/upload-artifact@v4
+        with:
+          name: netops-windows-installer
+          if-no-files-found: error
+          path: |
+            release/NetOps-Setup-1.0.2.exe
+            release/SHA256SUMS.txt
+  release:
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: netops-windows-installer
+      - name: Publish installer
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          sha256sum -c SHA256SUMS.txt
+          gh release create v1.0.2 NetOps-Setup-1.0.2.exe SHA256SUMS.txt --repo hitonnie/NetOps --target 4370aab326985f8560c1eadf38ea959d2a62f613 --title "NetOps 1.0.2" --notes "Windows installer for NetOps by Hanyani Tonny Makhubele. The installer creates a NetOps shortcut on the desktop and in the Start menu. Reinstalling restores a missing desktop shortcut."
