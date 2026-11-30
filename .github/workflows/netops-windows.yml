@@ -1,0 +1,57 @@
+name: Package the Windows installer
+
+on:
+  push:
+    branches: [netops-source]
+    paths: [.github/workflows/netops-windows.yml]
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: windows-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: cbb46f5cf363c2d551ceee0607dcec6313282d06
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm test
+      - run: npm version 1.0.1 --no-git-tag-version --ignore-scripts
+      - run: npm run dist:win -- --publish never
+        env:
+          CSC_IDENTITY_AUTO_DISCOVERY: "false"
+      - name: Create installer checksum
+        shell: pwsh
+        run: |
+          $file = 'release/NetOps-Setup-1.0.1.exe'
+          $hash = (Get-FileHash -Algorithm SHA256 -LiteralPath $file).Hash.ToLowerInvariant()
+          Set-Content -LiteralPath release/SHA256SUMS.txt -Value "$hash  NetOps-Setup-1.0.1.exe" -Encoding ascii
+      - uses: actions/upload-artifact@v4
+        with:
+          name: netops-windows-installer
+          if-no-files-found: error
+          path: |
+            release/NetOps-Setup-1.0.1.exe
+            release/SHA256SUMS.txt
+  release:
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: netops-windows-installer
+      - name: Publish installer
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          sha256sum -c SHA256SUMS.txt
+          gh release create v1.0.1 NetOps-Setup-1.0.1.exe SHA256SUMS.txt --repo hitonnie/NetOps --target cbb46f5cf363c2d551ceee0607dcec6313282d06 --title "NetOps 1.0.1" --notes "Windows installer for NetOps by Hanyani Tonny Makhubele. This release includes the responsive layout and five CCNA practice incidents."
