@@ -72,7 +72,7 @@
       "oneClick": false,
       "perMachine": false,
       "allowToChangeInstallationDirectory": true,
-      "createDesktopShortcut": true,
+      "createDesktopShortcut": "always",
       "createStartMenuShortcut": true,
       "shortcutName": "NetOps",
       "uninstallDisplayName": "NetOps: Office Network Engineer",
