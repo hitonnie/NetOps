@@ -13,10 +13,11 @@ const { app, BrowserWindow, ipcMain, Menu, net, protocol, session, shell } = req
 const fs = require('node:fs');
 const path = require('node:path');
 const { pathToFileURL } = require('node:url');
+const { createSaveStore } = require('./save-store.cjs');
 
 const DIST = path.join(__dirname, '..', 'dist');
 const ORIGIN = 'app://netops';
-const DEV_URL = process.env.NETOPS_DEV_URL || '';
+const DEV_URL = app.isPackaged ? '' : process.env.NETOPS_DEV_URL || '';
 const CSP = [
   "default-src 'self'",
   "script-src 'self'",
@@ -41,7 +42,12 @@ function serveGame() {
   protocol.handle('app', async (req) => {
     const url = new URL(req.url);
     if (url.host !== 'netops') return new Response('Not found', { status: 404 });
-    const rel = decodeURIComponent(url.pathname === '/' ? '/index.html' : url.pathname);
+    let rel;
+    try {
+      rel = decodeURIComponent(url.pathname === '/' ? '/index.html' : url.pathname);
+    } catch {
+      return new Response('Invalid path', { status: 400 });
+    }
     const file = path.normalize(path.join(DIST, rel));
     if (!file.startsWith(DIST + path.sep)) return new Response('Forbidden', { status: 403 });
     try {
@@ -55,60 +61,41 @@ function serveGame() {
   });
 }
 
-/** Only the game page itself may use the save bridge. */
+function isGameUrl(href) {
+  try {
+    const url = new URL(href);
+    if (url.protocol === 'app:' && url.host === 'netops' && !url.username && !url.password) return true;
+    return DEV_URL !== '' && url.origin === new URL(DEV_URL).origin;
+  } catch {
+    return false;
+  }
+}
+
+/** Only the main game frame may use the save bridge. */
 function trusted(e) {
-  const url = e.senderFrame?.url ?? '';
-  return url.startsWith(ORIGIN) || (DEV_URL !== '' && url.startsWith(DEV_URL));
+  return e.sender === win?.webContents && e.senderFrame?.parent === null && isGameUrl(e.senderFrame.url);
 }
 
 function registerSaveFile() {
   const dir = path.join(app.getPath('userData'), 'saves');
-  const file = path.join(dir, 'autosave.json');
-  const backup = path.join(dir, 'autosave.backup.json');
-  const readValid = (p) => {
-    try {
-      const raw = fs.readFileSync(p, 'utf8');
-      JSON.parse(raw);
-      return raw;
-    } catch {
-      return null;
-    }
-  };
+  const saves = createSaveStore(dir);
   ipcMain.on('netops:save-location', (e) => {
-    e.returnValue = trusted(e) ? file : '';
+    e.returnValue = trusted(e) ? saves.file : '';
   });
-  ipcMain.on('netops:save-read', (e) => {
-    // a damaged save falls back to the previous one
-    e.returnValue = trusted(e) ? (readValid(file) ?? readValid(backup)) : null;
+  ipcMain.on('netops:save-read', (e, fromBackup) => {
+    e.returnValue = trusted(e) ? saves.read(fromBackup === true) : null;
   });
   ipcMain.on('netops:save-write', (e, json) => {
-    if (!trusted(e) || typeof json !== 'string' || json.length > 50_000_000) {
-      e.returnValue = false;
-      return;
-    }
+    e.returnValue = trusted(e) && saves.write(json);
+  });
+  ipcMain.handle('netops:save-open-folder', async (e) => {
+    if (!trusted(e)) return false;
     try {
       fs.mkdirSync(dir, { recursive: true });
-      const tmp = file + '.tmp';
-      fs.writeFileSync(tmp, json);
-      if (fs.existsSync(file)) fs.copyFileSync(file, backup);
-      fs.renameSync(tmp, file); // atomic replace: a crash mid-save never leaves a half-written file
-      e.returnValue = true;
+      return (await shell.openPath(dir)) === '';
     } catch {
-      e.returnValue = false;
+      return false;
     }
-  });
-  ipcMain.on('netops:save-clear', (e) => {
-    if (!trusted(e)) {
-      e.returnValue = false;
-      return;
-    }
-    for (const f of [file, backup]) fs.rmSync(f, { force: true });
-    e.returnValue = true;
-  });
-  ipcMain.on('netops:save-open-folder', (e) => {
-    if (!trusted(e)) return;
-    fs.mkdirSync(dir, { recursive: true });
-    shell.openPath(dir);
   });
 }
 
@@ -116,8 +103,8 @@ function createWindow() {
   win = new BrowserWindow({
     width: 1440,
     height: 900,
-    minWidth: 1024,
-    minHeight: 640,
+    minWidth: 480,
+    minHeight: 360,
     show: false,
     backgroundColor: '#0b0b0e',
     title: 'NetOps: Office Network Engineer',
@@ -140,11 +127,11 @@ function createWindow() {
   const wc = win.webContents;
   // keep the player inside the game; real web links open in the default browser
   wc.setWindowOpenHandler(({ url }) => {
-    if (/^https?:\/\//.test(url)) shell.openExternal(url);
+    if (/^https?:\/\//.test(url)) void shell.openExternal(url).catch(() => {});
     return { action: 'deny' };
   });
   wc.on('will-navigate', (e, url) => {
-    if (!url.startsWith(ORIGIN) && !(DEV_URL && url.startsWith(DEV_URL))) e.preventDefault();
+    if (!isGameUrl(url)) e.preventDefault();
   });
   wc.on('before-input-event', (e, input) => {
     if (input.type !== 'keyDown' || !win) return;
@@ -178,5 +165,7 @@ app.whenReady().then(() => {
 });
 
 // make sure the last autosave reaches disk before the process exits
-app.on('before-quit', () => session.defaultSession.flushStorageData());
+app.on('before-quit', () => {
+  if (app.isReady()) session.defaultSession.flushStorageData();
+});
 app.on('window-all-closed', () => app.quit());

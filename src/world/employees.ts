@@ -356,21 +356,3 @@ export function decideMinute(h: PeopleHost): void {
     }
   }
 }
-
-/** Instantly settle positions after loading a save (no mid-walk restore). */
-export function settleAfterLoad(h: PeopleHost): void {
-  for (const e of h.s.employees) {
-    if (!e.present) {
-      e.pos = { ...SPAWN };
-      e.path = [];
-      continue;
-    }
-    if (e.state === 'walking') {
-      e.path = [];
-      e.plan = null;
-      e.state = 'working';
-      e.pos = { ...deskOf(e.id).seat };
-      e.activity = 'Working at desk';
-    }
-  }
-}

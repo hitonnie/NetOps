@@ -44,6 +44,7 @@ export default function MainMenu({
 }: React.ComponentProps<'div'> & { items?: MainMenuItem[]; title?: React.ReactNode; description?: React.ReactNode }) {
   // ↑/↓ move between entries, like a console menu
   const onKeyDown = (e: React.KeyboardEvent<HTMLDivElement>) => {
+    if (e.repeat && (e.key === 'Enter' || e.key === ' ')) e.preventDefault();
     if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return;
     const buttons = [...e.currentTarget.querySelectorAll<HTMLButtonElement>('button[data-menu-item]:not(:disabled)')];
     if (!buttons.length) return;
@@ -61,8 +62,8 @@ export default function MainMenu({
       <CardContent>
         <div className="flex flex-col gap-4" role="menu" onKeyDown={onKeyDown}>
           {items.map((item) => (
-            <Button key={item.id ?? item.label} role="menuitem" data-menu-item variant={item.variant} size="lg" disabled={item.disabled} onClick={item.action} title={item.hint} className="flex items-center gap-2">
-              <span>{item.label}</span>
+            <Button key={item.id ?? item.label} role="menuitem" data-menu-item variant={item.variant} size="lg" disabled={item.disabled} onClick={item.action} title={item.hint} className="flex h-auto min-h-14 items-center gap-2 whitespace-normal px-3 py-2">
+              <span className="[overflow-wrap:anywhere]">{item.label}</span>
             </Button>
           ))}
         </div>

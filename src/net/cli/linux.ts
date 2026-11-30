@@ -1,6 +1,6 @@
 /** Minimal Ubuntu-style shell for the servers. */
 import { hash } from '../../core/rng';
-import { dayIndex, fmtClock, pad2 } from '../../core/time';
+import { campaignDate, dayName, fmtClock, pad2 } from '../../core/time';
 import type { NetEngine } from '../engine';
 import { internetHostByIp } from '../internet';
 import { isValidIp, maskToPrefix } from '../ip';
@@ -21,9 +21,8 @@ const UNIT_DESC: Record<string, string> = {
 };
 
 function sysDate(t: number): string {
-  const days = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
-  const dd = dayIndex(t);
-  return `${days[dd % 7]} 2026-10-${pad2(12 + dd)} ${fmtClock(t, true)} UTC`;
+  const date = campaignDate(t).toISOString().slice(0, 10);
+  return `${dayName(t)} ${date} ${fmtClock(t, true)} UTC`;
 }
 
 export class LinuxShell implements Shell {
@@ -71,6 +70,7 @@ export class LinuxShell implements Shell {
     const raw = input.trim();
     if (!raw) return;
     this.history.push(raw);
+    if (this.history.length > 100) this.history.shift();
     if (!this.e.isUp(this.devId)) {
       this.err('ssh: connect to host port 22: Connection timed out (server is down or rebooting)');
       return;

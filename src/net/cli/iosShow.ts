@@ -2,7 +2,7 @@
 import { hash } from '../../core/rng';
 import { fmtSyslog, fmtClock, dayIndex, pad2 } from '../../core/time';
 import { ROSTER, SERVICES_BY_DEPT } from '../../world/roster';
-import { aceToStr, renderIfaceConfig, renderRunningConfig } from '../config';
+import { aceToStr, renderIfaceConfig, renderRunningConfig, restoreStartup } from '../config';
 import type { NetEngine } from '../engine';
 import { cmpIp, inNetwork, maskToPrefix, networkOf } from '../ip';
 import { type Device, type Iface, ciscoMac, formatVlanList, parseVlanList, shortIf } from '../model';
@@ -264,6 +264,41 @@ function classful(net: string): { net: string; prefix: number } {
   return { net: net.split('.').slice(0, 3).join('.') + '.0', prefix: 24 };
 }
 
+export function showOspfNeighbors(e: NetEngine, d: Device): string[] {
+  const neighbors = e.ospfNeighbors(d);
+  return ['Neighbor ID       State       Address          Interface', ...neighbors.map(({ router, local, remote }) =>
+    `${pad(router.ios!.ospf!.routerId, 18)}FULL        ${pad(remote.ip, 17)}${shortIf(local.name)}`),
+  ...(neighbors.length ? [] : ['No OSPF neighbors.'])];
+}
+
+export function showOspfInterfaces(e: NetEngine, d: Device): string[] {
+  const interfaces = d.ifaces.filter((i) => i.ospf);
+  return ['Interface                 PID   Area          IP Address       State', ...interfaces.map((i) =>
+    `${pad(shortIf(i.name), 26)}${pad(String(i.ospf!.process), 6)}${pad(String(i.ospf!.area), 14)}${pad(i.ip ?? 'unassigned', 17)}${e.oper(i).up ? 'UP' : 'DOWN'}`),
+  ...(interfaces.length ? [] : ['No OSPF interfaces configured.'])];
+}
+
+export function showEtherChannel(e: NetEngine, d: Device): string[] {
+  const groups = new Map<number, Iface[]>();
+  for (const i of d.ifaces) {
+    if (!i.channel) continue;
+    const members = groups.get(i.channel.group) ?? [];
+    members.push(i);
+    groups.set(i.channel.group, members);
+  }
+  return [
+    'Flags: S - Layer 2, U - in use, D - down, P - bundled, s - suspended',
+    'Group  Port-channel  Protocol  Ports',
+    ...Array.from(groups, ([group, members]) => {
+      const up = members.some((i) => e.oper(i).up);
+      const protocol = members.every((i) => i.channel?.mode === 'on') ? '-' : 'LACP';
+      const flags = (i: Iface) => e.oper(i).up ? 'P' : e.oper(i).reason === 'EtherChannel member suspended' ? 's' : 'D';
+      return `${pad(String(group), 7)}${pad(`Po${group}(S${up ? 'U' : 'D'})`, 14)}${pad(protocol, 10)}${members.map((i) => `${shortIf(i.name)}(${flags(i)})`).join(' ')}`;
+    }),
+    ...(groups.size ? [] : ['No EtherChannel groups configured.']),
+  ];
+}
+
 export function showIpRoute(e: NetEngine, d: Device, staticOnly = false): string[] {
   if (d.kind === 'switch' || (d.kind === 'l3switch' && !d.ios?.ipRouting)) {
     return [`Default gateway is ${d.ios?.defaultGateway ?? 'not set'}`, '', 'Host               Gateway           Last Use    Total Uses  Interface', 'ICMP redirect cache is empty'];
@@ -296,7 +331,7 @@ export function showIpRoute(e: NetEngine, d: Device, staticOnly = false): string
     for (const r of rs) {
       const target = `${r.net}/${maskToPrefix(r.mask)}`;
       if (r.code === 'C' || r.code === 'L') out.push(`${pad(r.code, 9)}${target} is directly connected, ${r.iface}`);
-      else out.push(`${pad(r.code, 9)}${target} [${r.ad}/0] via ${r.nextHop ?? r.iface}`);
+      else out.push(`${pad(r.code, 9)}${target} [${r.ad}/${r.code === 'O' ? 2 : 0}] via ${r.nextHop ?? r.iface}${r.code === 'O' ? `, ${r.iface}` : ''}`);
     }
   }
   return out;
@@ -626,13 +661,7 @@ export function showStartup(d: Device): string[] {
   if (!d.ios?.startup) return ['startup-config is not present'];
   // render the startup snapshot by temporarily materialising it
   const clone = JSON.parse(JSON.stringify(d)) as Device;
-  const snap = JSON.parse(d.ios.startup);
-  clone.name = snap.name;
-  clone.ios = { ...clone.ios!, ...snap.ios };
-  for (const ic of snap.ifaces) {
-    const i = clone.ifaces.find((x) => x.name === ic.name);
-    if (i) Object.assign(i, ic);
-  }
+  restoreStartup(clone);
   const lines = renderRunningConfig(clone);
   lines[0] = 'Using ' + lines.join('\n').length + ' out of 2097152 bytes';
   return lines;

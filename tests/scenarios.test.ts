@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
+import { ADVANCED_SCENARIOS } from '../src/incidents/advanced';
 import { SCENARIOS } from '../src/incidents/scenarios';
+import { BRANCH } from '../src/net/branch';
 import { Game } from '../src/sim/game';
 import { deskOf } from '../src/world/employees';
 
@@ -120,5 +122,52 @@ describe('CLI behaviour', () => {
     const g2 = new Game(JSON.parse(json));
     expect(g2.s.t).toBe(g.s.t);
     expect(g2.hostHealthy('pc-eng-01')).toBe(true);
+  });
+});
+
+describe('CCNA practice incidents', () => {
+  it.each(ADVANCED_SCENARIOS)('opens $id immediately in a fresh game', (scenario) => {
+    const game = Game.create(12345, { tutorial: false, reproducible: true, hintMode: 'free' });
+    expect(game.startPractice(scenario)).toBe(true);
+    expect(game.openIncidents().map((inc) => inc.scenario)).toEqual([scenario.id]);
+  });
+
+  it('keeps learned OSPF routes out of a saved area mismatch until repaired', () => {
+    const scenario = ADVANCED_SCENARIOS.find((item) => item.id === 'ospf-area-mismatch')!;
+    const game = prepare(1);
+    expect(game.startPractice(scenario)).toBe(true);
+    const resumed = new Game(JSON.parse(game.serialize()));
+    const router = resumed.dev(BRANCH.router);
+    expect(resumed.engine.ospfNeighbors(router)).toEqual([]);
+    expect(resumed.engine.routeTable(router).some((route) => route.code === 'O')).toBe(false);
+    resumed.runSolution(scenario.solution(resumed.openIncidents()[0], resumed));
+    expect(resumed.engine.ospfNeighbors(router).map((n) => n.router.id)).toEqual([BRANCH.remote]);
+    expect(resumed.engine.routeTable(router)).toContainEqual(expect.objectContaining({ code: 'O', net: '172.20.200.0', ad: 110 }));
+  });
+
+  it('forwards over the surviving EtherChannel member and distinguishes partial repair', () => {
+    const scenario = ADVANCED_SCENARIOS.find((item) => item.id === 'etherchannel-lacp-passive')!;
+    const game = prepare(1);
+    expect(game.startPractice(scenario)).toBe(true);
+    const incident = game.openIncidents()[0];
+    game.runSolution(scenario.solution(incident, game));
+    const repaired = game.engine.roundTrip(BRANCH.admin, '172.20.120.10', 'icmp', 0, false);
+    expect(repaired.ok).toBe(true);
+    expect(scenario.resolved(game, incident)).toBe(true);
+    const first = game.engine.iface(BRANCH.access, BRANCH.member[0])!;
+    game.engine.linkOf(first.id)!.status = 'unplugged';
+    game.invalidate();
+    expect(game.engine.roundTrip(BRANCH.admin, '172.20.120.10', 'icmp', 0, false).ok).toBe(true);
+    expect(scenario.resolved(game, incident)).toBe(false);
+  });
+
+  it('rejects removing the Finance ACL as an ERP repair', () => {
+    const scenario = ADVANCED_SCENARIOS.find((item) => item.id === 'acl-erp-rule-order')!;
+    const game = prepare(2);
+    expect(game.startPractice(scenario)).toBe(true);
+    const shell = game.getShell('core-sw1')!;
+    for (const command of ['enable', 'conf t', 'interface Vlan40', 'no ip access-group FIN-IN in', 'end']) shell.run(command);
+    expect(game.engine.checkService('pc-fin-01', 'erp.corp.local', 'tcp', 443).ok).toBe(true);
+    expect(scenario.resolved(game, game.openIncidents()[0])).toBe(false);
   });
 });

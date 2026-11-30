@@ -3,11 +3,14 @@ import MainMenu, { type MainMenuItem } from '@/components/ui/8bit-main-menu';
 import { money } from '../core/money';
 import { desktop } from '../core/platform';
 import { fmtClock, fmtDay } from '../core/time';
+import { ADVANCED_SCENARIOS } from '../incidents/advanced';
+import { SCENARIOS } from '../incidents/scenarios';
 import { Game, rankFor } from '../sim/game';
+import { gameIconUrl } from './icons';
 
 const FEATURES = [
   'A stateful network: VLANs, trunks, DHCP, DNS, routing, ACLs, NAT, Wi-Fi, PoE — your commands change it.',
-  '30 incident types, from unplugged cables to rogue DHCP servers, malware C2 and SYN floods.',
+  `${SCENARIOS.length} incident types, including DHCP failures, NAT/PAT errors and branch routing faults.`,
   '26 employees with schedules, meetings, coffee breaks — and opinions about the Wi-Fi.',
   'A budget, a manager, a shop, an inbox, a runbook — and a career ladder from Junior Tech to Architect.',
 ];
@@ -19,11 +22,14 @@ export function StartScreen({ onStart }: { onStart: (g: Game) => void }) {
   const [seed, setSeed] = useState('');
   const [repro, setRepro] = useState(false);
   const [options, setOptions] = useState(false);
+  const [showPractice, setShowPractice] = useState(false);
+  const [practiceId, setPracticeId] = useState('');
   const [confirmNew, setConfirmNew] = useState(false);
+  const [startError, setStartError] = useState('');
   const menuRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
-    menuRef.current?.querySelector<HTMLButtonElement>('button[data-menu-item]')?.focus();
+    menuRef.current?.querySelector<HTMLButtonElement>('button[data-menu-item]')?.focus({ preventScroll: true });
   }, []);
   useEffect(() => {
     if (!confirmNew) return;
@@ -33,8 +39,18 @@ export function StartScreen({ onStart }: { onStart: (g: Game) => void }) {
 
   const start = () => {
     const sd = seed ? Number(seed) >>> 0 : (Math.random() * 2 ** 32) >>> 0;
-    const g = Game.create(sd, { tutorial, reproducible: repro, hintMode });
-    g.save();
+    const practice = ADVANCED_SCENARIOS.find((scenario) => scenario.id === practiceId);
+    const g = Game.create(sd, { tutorial: !practice && tutorial, reproducible: repro, hintMode });
+    if (practice && !g.startPractice(practice)) {
+      setConfirmNew(false);
+      setStartError('The practice incident failed to start. Choose another incident or try a new game.');
+      return;
+    }
+    if (desktop && !g.save() && saved) {
+      setConfirmNew(false);
+      setStartError('Save failed. Continue your previous game or try again.');
+      return;
+    }
     onStart(g);
   };
 
@@ -56,22 +72,26 @@ export function StartScreen({ onStart }: { onStart: (g: Game) => void }) {
       hint: 'Earned: hints cost tokens you win with fast fixes. Free: unlimited hints, lower scores.',
     },
     { id: 'options', label: 'OPTIONS', variant: options ? 'default' : 'secondary', action: () => setOptions((o) => !o), hint: 'Seed and reproducible mode' },
+    { id: 'practice', label: 'PRACTICE INCIDENTS', variant: showPractice ? 'default' : 'secondary', action: () => {
+      if (showPractice) setPracticeId('');
+      setShowPractice(!showPractice);
+    }, hint: 'Choose a CCNA incident to open at the start of your next game' },
     ...(desktop ? [{ id: 'quit', label: 'QUIT', variant: 'outline' as const, action: () => window.close(), hint: 'Close NetOps (your game is saved)' }] : []),
   ];
 
   return (
     <main className="start">
-      <div className="grid w-full max-w-[1160px] grid-cols-[1.15fr_1fr] items-center gap-16">
+      <div className="grid min-w-0 w-full max-w-[1160px] grid-cols-1 items-center gap-8 lg:grid-cols-[minmax(0,1.15fr)_minmax(0,1fr)] lg:gap-16">
         <section>
           <div className="mb-8 flex items-center gap-4">
-            <img src="/favicon.svg" alt="" width={72} height={72} className="[image-rendering:pixelated]" />
+            <img src={gameIconUrl()} alt="" width={72} height={72} className="[image-rendering:pixelated]" />
             <span className="retro text-[10px] leading-loose text-muted-foreground">
               BRIGHTLOOP SOFTWARE
               <br />
               IT DEPARTMENT
             </span>
           </div>
-          <h1 className="retro m-0 text-5xl leading-tight text-xp [text-shadow:5px_5px_0_#000]">NETOPS</h1>
+          <h1 className="retro m-0 text-[clamp(1.5rem,7vw,3rem)] leading-tight text-xp [text-shadow:5px_5px_0_#000]">NETOPS</h1>
           <div className="retro mt-4 text-sm leading-relaxed text-primary [text-shadow:3px_3px_0_#000]">OFFICE NETWORK ENGINEER</div>
           <p className="mt-6 text-[17px] leading-relaxed text-muted-foreground">
             Run the network of a busy software company. Watch the office from above, take incident reports, investigate with real Cisco-style and Windows/Linux commands, fix the root cause — and keep everyone productive.
@@ -84,17 +104,28 @@ export function StartScreen({ onStart }: { onStart: (g: Game) => void }) {
               </li>
             ))}
           </ul>
-          <p className="text-sm text-muted-foreground">PC game — play with a mouse and keyboard. All company names, people and incidents are fictional. Autosave is on: progress is saved {desktop ? 'to a file on this PC' : 'in this browser'}.</p>
+          <p className="text-sm text-muted-foreground">Play with a mouse and keyboard. All company names, people and incidents are fictional. {desktop ? 'Your game autosaves to a file on this PC.' : 'Refreshing the page resets your progress.'}</p>
         </section>
 
-        <div ref={menuRef} className="flex justify-center">
+        <div ref={menuRef} className="start-menu flex min-w-0 justify-center">
           <MainMenu className="w-full max-w-[460px]" items={items} title="Main Menu" description={saved ? `SAVE: ${fmtDay(saved.s.t)} ${fmtClock(saved.s.t)}` : 'NEW HIRE · DAY 1'}>
+            {startError && <p className="tone-warn" role="alert">{startError}</p>}
             {saved && (
               <p className="retro mt-6 text-center text-[9px] leading-loose text-muted-foreground">
                 {rankFor(saved.s.score).toUpperCase()}
                 <br />
                 SCORE {saved.s.score.toLocaleString()} · {money(saved.s.budget)} · {saved.s.stats.resolved} FIXED
               </p>
+            )}
+            {showPractice && (
+              <div className="mt-6 grid grid-cols-1 gap-2">
+                <label htmlFor="practice-incident">First incident</label>
+                <select id="practice-incident" className="min-w-0 justify-self-stretch truncate" aria-describedby="practice-incident-help" value={practiceId} onChange={(e) => setPracticeId(e.target.value)}>
+                  <option value="">Normal shift</option>
+                  {ADVANCED_SCENARIOS.map((scenario) => <option key={scenario.id} value={scenario.id}>{scenario.name}</option>)}
+                </select>
+                <p id="practice-incident-help" className="m-0 text-sm text-muted-foreground">Choose an incident, then select New Game.</p>
+              </div>
             )}
             {options && (
               <div className="mt-6 flex flex-col gap-3">

@@ -1,6 +1,11 @@
 /** Small inline SVG icon set (original, stroke-based). */
 import type { CSSProperties } from 'react';
 
+// The browser package embeds the same logo as the page icon.
+export function gameIconUrl(): string {
+  return document.querySelector<HTMLLinkElement>('link[rel="icon"]')?.href ?? '/favicon.svg';
+}
+
 const P: Record<string, string> = {
   mail: 'M4 6h16v12H4z M4 7l8 6 8-6',
   tasks: 'M9 6h11 M9 12h11 M9 18h11 M4 6l1.5 1.5L7 5 M4 12l1.5 1.5L7 11 M4 18l1.5 1.5L7 17',

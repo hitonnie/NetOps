@@ -2,6 +2,7 @@
 import type { NetEngine } from '../engine';
 
 export interface TermLine {
+  id: number;
   t: string;
   k?: 'in' | 'err' | 'ok' | 'dim' | 'warn' | 'sys';
 }
@@ -35,14 +36,16 @@ export interface Shell {
   complete(input: string): string;
   /** true while the shell waits for a confirmation answer */
   busy?: boolean;
+  cancelConfirmation?(): void;
 }
 
 export const MAX_LINES = 1500;
+let nextLineId = 0;
 
-export function pushLines(sh: { lines: TermLine[] }, text: string | string[], k?: TermLine['k']): void {
+export function pushLines(sh: { lines: TermLine[] }, text: string | string[], k?: TermLine['k'], limit = MAX_LINES): void {
   const arr = Array.isArray(text) ? text : text.split('\n');
-  for (const t of arr) sh.lines.push({ t, k });
-  if (sh.lines.length > MAX_LINES) sh.lines.splice(0, sh.lines.length - MAX_LINES);
+  for (const t of arr) sh.lines.push({ id: nextLineId++, t, k });
+  if (sh.lines.length > limit) sh.lines.splice(0, sh.lines.length - limit);
 }
 
 export function tokenize(input: string): { tokens: string[]; offsets: number[] } {
@@ -69,7 +72,7 @@ export function padL(s: string | number, n: number): string {
 
 /** Apply an IOS output pipe: include|exclude|begin|section|count */
 export function applyPipe(lines: string[], pipe: string | null): string[] | string {
-  if (!pipe) return lines;
+  if (pipe === null) return lines;
   const { tokens } = tokenize(pipe);
   if (!tokens.length) return '% Incomplete command.';
   const kw = tokens[0].toLowerCase();

@@ -1,22 +1,20 @@
 /** Windows command prompt for PCs and laptops. */
 import { hash } from '../../core/rng';
-import { dayIndex, pad2 } from '../../core/time';
+import { campaignDate, fmtClock, minuteOfDay } from '../../core/time';
 import { ROSTER, SERVICES_BY_DEPT } from '../../world/roster';
 import type { NetEngine, PathCheck } from '../engine';
 import { internetHostByIp } from '../internet';
-import { isApipa, isValidIp, isValidMask, sameSubnet } from '../ip';
+import { broadcastOf, cidr, isApipa, isValidIp, isValidMask, networkOf, sameSubnet } from '../ip';
 import { type Device, windowsMac } from '../model';
 import { type Shell, type SimApi, type TermLine, pad, padL, pushLines, tokenize } from './shell';
 
 const COMMANDS = ['ipconfig', 'ping', 'tracert', 'nslookup', 'arp', 'route', 'netstat', 'tasklist', 'netsh', 'curl', 'tnc', 'test-netconnection', 'hostname', 'whoami', 'getmac', 'ver', 'systeminfo', 'shutdown', 'cls', 'help', 'exit'];
 
+const DATE_FORMAT = new Intl.DateTimeFormat('en-US', { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric', timeZone: 'UTC' });
+
 function fmtWinDate(t: number): string {
-  const dd = dayIndex(t);
-  const days = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
-  const m = ((t % 1440) + 1440) % 1440;
-  const h24 = Math.floor(m / 60);
-  const h12 = h24 % 12 === 0 ? 12 : h24 % 12;
-  return `${days[dd % 7]}, October ${12 + dd}, 2026 ${h12}:${pad2(m % 60)}:${pad2(Math.floor((t * 60) % 60))} ${h24 < 12 ? 'AM' : 'PM'}`;
+  const hour = Math.floor(minuteOfDay(t) / 60);
+  return `${DATE_FORMAT.format(campaignDate(t))} ${hour % 12 || 12}:${fmtClock(t, true).slice(3)} ${hour < 12 ? 'AM' : 'PM'}`;
 }
 
 export class WindowsShell implements Shell {
@@ -419,7 +417,7 @@ export class WindowsShell implements Shell {
     const interesting = members.filter((m) => m.ip === gw || this.e.dev(m.dev).kind === 'printer' || hash(m.mac + this.devId) % 4 === 0).slice(0, 8);
     for (const m of interesting) out.push(`  ${pad(m.ip, 22)}${pad(windowsMac(m.mac).toLowerCase(), 22)}dynamic   `);
     if (i.mask) {
-      const bcast = i.ip.split('.').slice(0, 3).join('.') + '.255';
+      const bcast = broadcastOf(i.ip, i.mask);
       out.push(`  ${pad(bcast, 22)}${pad('ff-ff-ff-ff-ff-ff', 22)}static    `);
     }
     out.push(`  ${pad('224.0.0.22', 22)}${pad('01-00-5e-00-00-16', 22)}static    `);
@@ -433,7 +431,7 @@ export class WindowsShell implements Shell {
     const out = ['===========================================================================', 'IPv4 Route Table', '===========================================================================', 'Active Routes:', 'Network Destination        Netmask          Gateway       Interface  Metric'];
     if (i.ip && i.mask) {
       if (h.gateway) out.push(`${padL('0.0.0.0', 18)}${padL('0.0.0.0', 17)}${padL(h.gateway, 17)}${padL(i.ip, 15)}${padL(25, 7)}`);
-      out.push(`${padL(i.ip.split('.').slice(0, 3).join('.') + '.0', 18)}${padL(i.mask, 17)}${padL('On-link', 17)}${padL(i.ip, 15)}${padL(281, 7)}`);
+      out.push(`${padL(networkOf(i.ip, i.mask), 18)}${padL(i.mask, 17)}${padL('On-link', 17)}${padL(i.ip, 15)}${padL(281, 7)}`);
       out.push(`${padL(i.ip, 18)}${padL('255.255.255.255', 17)}${padL('On-link', 17)}${padL(i.ip, 15)}${padL(281, 7)}`);
     }
     out.push(`${padL('127.0.0.0', 18)}${padL('255.0.0.0', 17)}${padL('On-link', 17)}${padL('127.0.0.1', 15)}${padL(331, 7)}`, '===========================================================================', 'Persistent Routes:', '  None');
@@ -541,7 +539,7 @@ export class WindowsShell implements Shell {
         `Configuration for interface "${this.adapterName()}"`,
         `    DHCP enabled:                         ${h.dhcp ? 'Yes' : 'No'}`,
         `    IP Address:                           ${i.ip ?? ''}`,
-        `    Subnet Prefix:                        ${i.mask ? `${i.ip?.split('.').slice(0, 3).join('.')}.0 (mask ${i.mask})` : ''}`,
+        `    Subnet Prefix:                        ${i.ip && i.mask ? `${cidr(i.ip, i.mask)} (mask ${i.mask})` : ''}`,
         `    Default Gateway:                      ${h.gateway ?? ''}`,
         `    Gateway Metric:                       0`,
         `    InterfaceMetric:                      25`,

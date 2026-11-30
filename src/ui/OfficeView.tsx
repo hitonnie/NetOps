@@ -1,26 +1,29 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { type Hit, OfficeRenderer, type ViewState, WORLD } from '../render/renderer';
+import { type Camera, type Hit, OfficeRenderer, type ViewState, WORLD } from '../render/renderer';
 import { BH, BW, T } from '../world/layout';
 import { useUi } from './ctx';
 
 export function clampCam(c: { x: number; y: number; zoom: number }) {
-  c.zoom = Math.max(0.5, Math.min(4, c.zoom));
+  c.zoom = Math.max(0.05, Math.min(4, c.zoom));
   c.x = Math.max(WORLD.x0 + 4 * T, Math.min(WORLD.x1 - 4 * T, c.x));
   c.y = Math.max(WORLD.y0 + 4 * T, Math.min(WORLD.y1 - 4 * T, c.y));
 }
 
-/** Zoom that fits the whole office as large as possible, leaving room for the left dock. */
-export function fitZoom(w: number, h: number): number {
-  return Math.max(0.5, Math.min((w - DOCK_W) / (BW * T + 30), (h - 10) / (BH * T + 40)));
+/** Fit the map in the workspace, allowing for controls overlaid on wide windows. */
+export function fittedCamera(workspace: HTMLElement): Camera {
+  const style = getComputedStyle(workspace);
+  const left = parseFloat(style.getPropertyValue('--dock-inset')) || 0;
+  const bottom = parseFloat(style.getPropertyValue('--map-inset')) || 0;
+  const camera = {
+    x: (BW * T) / 2,
+    y: (BH * T) / 2,
+    zoom: Math.min((workspace.clientWidth - left) / (BW * T + 30), (workspace.clientHeight - bottom) / (BH * T + 30)),
+  };
+  clampCam(camera);
+  camera.x -= left / 2 / camera.zoom;
+  camera.y += bottom / 2 / camera.zoom;
+  return camera;
 }
-
-/** Camera centre for the fitted view (shifted right to clear the dock). */
-export function fitCenter(zoom: number): { x: number; y: number } {
-  return { x: (BW * T) / 2 - DOCK_W / 2 / zoom, y: (BH * T) / 2 + 6 / zoom };
-}
-
-/** Width reserved for the left dock (px). */
-export const DOCK_W = 104;
 
 export function OfficeView() {
   const { game, ui, select, selectEmp, openDevice, setDrawer, cameraRef } = useUi();
@@ -30,7 +33,6 @@ export function OfficeView() {
   const [tip, setTip] = useState<{ x: number; y: number; lines: string[] } | null>(null);
   const [cursor, setCursor] = useState<'grab' | 'grabbing' | 'pointer'>('grab');
   const drag = useRef<{ id: number; x: number; y: number; cx: number; cy: number; moved: number } | null>(null);
-  const initd = useRef(false);
 
   viewRef.current = {
     ...viewRef.current,
@@ -46,6 +48,7 @@ export function OfficeView() {
   useEffect(() => {
     let raf = 0;
     let last = performance.now();
+    let lastSize: { width: number; height: number; fit: Camera } | undefined;
     const loop = (now: number) => {
       const dt = Math.min(0.25, (now - last) / 1000);
       last = now;
@@ -59,10 +62,14 @@ export function OfficeView() {
           c.width = Math.round(w * dpr);
           c.height = Math.round(h * dpr);
         }
-        if (!initd.current && w > 0) {
-          initd.current = true;
-          cameraRef.current.zoom = fitZoom(w, h);
-          Object.assign(cameraRef.current, fitCenter(cameraRef.current.zoom));
+        if (w > 0 && h > 0 && (w !== lastSize?.width || h !== lastSize.height)) {
+          const fit = fittedCamera(c.parentElement!);
+          const cam = cameraRef.current;
+          const previous = lastSize?.fit;
+          if (!previous || (Math.abs(cam.x - previous.x) < 0.01 && Math.abs(cam.y - previous.y) < 0.01 && Math.abs(cam.zoom - previous.zoom) < 0.001)) {
+            Object.assign(cam, fit);
+          }
+          lastSize = { width: w, height: h, fit };
         }
         const ctx = c.getContext('2d');
         if (ctx) {
@@ -200,7 +207,10 @@ export function OfficeView() {
         onPointerDown={onPointerDown}
         onPointerMove={onPointerMove}
         onPointerUp={onPointerUp}
-        onPointerCancel={onPointerUp}
+        onLostPointerCapture={() => {
+          drag.current = null;
+          setCursor('grab');
+        }}
         onContextMenu={(e) => e.preventDefault()}
         onPointerLeave={() => {
           setTip(null);

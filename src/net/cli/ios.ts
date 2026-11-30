@@ -14,7 +14,7 @@ import {
   type PortMatch,
   emptyCounters,
   formatVlanList,
-  makeIface,
+  makeVlanInterface,
   normalizeIfName,
   parseVlanList,
   shortIf,
@@ -35,7 +35,7 @@ import {
   walk,
 } from './shell';
 
-type Mode = 'user' | 'priv' | 'config' | 'if' | 'vlan' | 'dhcp' | 'acl' | 'line';
+type Mode = 'user' | 'priv' | 'config' | 'router' | 'if' | 'vlan' | 'dhcp' | 'acl' | 'line';
 
 const OOS = (what: string) => `% ${what} is outside the scope of this simulation.`;
 
@@ -49,6 +49,7 @@ export class IosShell implements Shell {
   poolCtx = '';
   aclCtx = '';
   confirm: { prompt: string; onAnswer: (a: string) => void } | null = null;
+  private pipedOutput: { lines: TermLine[] } | null = null;
   private arpWarm = new Set<string>();
   private configChanged = false;
 
@@ -70,6 +71,10 @@ export class IosShell implements Shell {
     return !!this.confirm;
   }
 
+  cancelConfirmation(): void {
+    this.confirm = null;
+  }
+
   prompt(): string {
     if (this.confirm) return this.confirm.prompt;
     const h = this.d.name;
@@ -80,6 +85,8 @@ export class IosShell implements Shell {
         return `${h}#`;
       case 'config':
         return `${h}(config)#`;
+      case 'router':
+        return `${h}(config-router)#`;
       case 'if':
         return this.ifCtx.length > 1 ? `${h}(config-if-range)#` : `${h}(config-if)#`;
       case 'vlan':
@@ -93,8 +100,13 @@ export class IosShell implements Shell {
     }
   }
 
-  private out = (s: string | string[]) => pushLines(this, s);
-  private err = (s: string) => pushLines(this, s, 'err');
+  private writeOutput(s: string | string[], kind?: TermLine['k']): void {
+    if (this.pipedOutput) pushLines(this.pipedOutput, s, kind, Infinity);
+    else pushLines(this, s, kind);
+  }
+
+  private out = (s: string | string[]) => this.writeOutput(s);
+  private err = (s: string) => this.writeOutput(s, 'err');
 
   // -------------------------------------------------------------------------
 
@@ -123,14 +135,26 @@ export class IosShell implements Shell {
       cmd = trimmed.slice(0, pi).trim();
       pipe = trimmed.slice(pi + 1).trim();
     }
-    const before = this.lines.length;
-    this.dispatch(cmd, p.length + (input.length - input.trimStart().length));
-    if (pipe !== null) {
-      const produced = this.lines.splice(before).map((l) => l.t);
-      const res = applyPipe(produced, pipe);
-      if (typeof res === 'string') this.err(res);
-      else this.out(res);
+    const promptLen = p.length + (input.length - input.trimStart().length);
+    if (pipe === null) {
+      this.dispatch(cmd, promptLen);
+      return;
     }
+    // Keep output separate until the filter runs, so the scrollback limit does not truncate it.
+    const pending = { lines: [] as TermLine[] };
+    this.pipedOutput = pending;
+    try {
+      this.dispatch(cmd, promptLen);
+    } finally {
+      this.pipedOutput = null;
+    }
+    if (pending.lines.some((line) => line.k === 'err')) {
+      for (const line of pending.lines) pushLines(this, [line.t], line.k);
+      return;
+    }
+    const res = applyPipe(pending.lines.map((line) => line.t), pipe);
+    if (typeof res === 'string') this.err(res);
+    else this.out(res);
   }
 
   private dispatch(cmd: string, promptLen: number): void {
@@ -197,6 +221,7 @@ export class IosShell implements Shell {
   }
 
   help(input: string): string {
+    if (this.busy) return input;
     pushLines(this, `${this.prompt()}${input}?`, 'in');
     let tree: Record<string, CmdNode>;
     let text = input;
@@ -217,6 +242,7 @@ export class IosShell implements Shell {
   }
 
   complete(input: string): string {
+    if (this.busy) return input;
     let tree: Record<string, CmdNode>;
     if (this.mode === 'user' || this.mode === 'priv') tree = this.execTree(this.mode === 'priv');
     else {
@@ -416,8 +442,14 @@ export class IosShell implements Shell {
               statistics: { help: 'Translation statistics', run: (c) => this.natStats(c) },
             },
           },
-          protocols: { help: 'IP routing protocol process parameters', run: (c) => c.out(['*** IP Routing is NSF aware ***', 'No dynamic routing protocols are configured (static routing only in this network).']) },
-          ospf: { help: 'OSPF information', run: (c) => c.err(OOS('OSPF') + ' This network uses static routing.') },
+          protocols: { help: 'IP routing protocol process parameters', run: (c) => c.out(this.d.ios?.ospf ? `Routing Protocol is "ospf ${this.d.ios.ospf.process}"` : 'No dynamic routing protocols are configured.') },
+          ospf: {
+            help: 'OSPF information',
+            children: {
+              neighbor: { help: 'OSPF adjacencies', run: (c) => c.out(S.showOspfNeighbors(e(), d())) },
+              interface: { help: 'OSPF interface settings', children: { brief: { help: 'Brief OSPF interface settings', run: (c) => c.out(S.showOspfInterfaces(e(), d())) } }, run: (c) => c.out(S.showOspfInterfaces(e(), d())) },
+            },
+          },
           eigrp: { help: 'IP-EIGRP show commands', run: (c) => c.err(OOS('EIGRP') + ' This network uses static routing.') },
           bgp: { help: 'BGP information', run: (c) => c.err(OOS('BGP')) },
         },
@@ -506,7 +538,7 @@ export class IosShell implements Shell {
         help: 'Active process statistics',
         children: { cpu: { help: 'Show CPU use per process', args: [['sorted', 'Sort output']], run: (c) => c.out(S.showCpu(e(), d())) } },
       },
-      etherchannel: { help: 'EtherChannel information', run: (c) => c.err(OOS('EtherChannel configuration') + ' Redundant uplinks are purchased as an upgrade in the Shop.') },
+      etherchannel: { help: 'EtherChannel information', children: { summary: { help: 'Port-channel and member status', run: (c) => c.out(S.showEtherChannel(e(), d())) } } },
       lldp: { help: 'LLDP information', run: (c) => c.err('% LLDP is not enabled. Use "show cdp neighbors".') },
       inventory: {
         help: 'Show the physical inventory',
@@ -917,6 +949,20 @@ export class IosShell implements Shell {
     switch (this.mode) {
       case 'config':
         return { ...this.globalTree(), ...common };
+      case 'router':
+        return {
+          'router-id': {
+            help: 'Set the OSPF router ID',
+            args: [['A.B.C.D', 'OSPF router ID']],
+            run: (c) => {
+              const ip = c.args[0];
+              if (c.neg || c.args.length !== 1 || !isValidIp(ip) || ip === '0.0.0.0') return c.err('% Enter a valid OSPF router ID.');
+              this.d.ios!.ospf!.routerId = ip;
+              this.changed(`router-id ${ip}`);
+            },
+          },
+          ...common,
+        };
       case 'if':
         return { ...this.ifTree(), ...common };
       case 'vlan':
@@ -1015,7 +1061,30 @@ export class IosShell implements Shell {
       errdisable: { help: 'Error disable', run: (c) => c.err(OOS('Automatic err-disable recovery') + ' Recover ports with "shutdown" then "no shutdown".') },
       username: { help: 'Establish User Name Authentication', run: (c) => c.err(OOS('Local user management')) },
       service: { help: 'Modify use of network based services', run: () => {} },
-      'router': { help: 'Enable a routing process', run: (c) => c.err(OOS('Dynamic routing protocols') + ' This network uses static routes ("ip route").') },
+      router: {
+        help: 'Enable a routing process',
+        children: {
+          ospf: {
+            help: 'Configure IPv4 OSPF',
+            args: [['<1-65535>', 'OSPF process ID']],
+            run: (c) => {
+              const process = Number(c.args[0]);
+              if (!this.e.isRouter(this.d)) return c.err('% OSPF requires a Layer 3 device.');
+              if (c.args.length !== 1 || !Number.isInteger(process) || process < 1 || process > 65535) return c.err('% Enter an OSPF process ID from 1 to 65535.');
+              const ios = this.d.ios!;
+              if (ios.ospf && ios.ospf.process !== process) return c.err('% This simulation supports one OSPF process per device.');
+              if (c.neg) {
+                ios.ospf = null;
+                for (const i of this.d.ifaces) if (i.ospf?.process === process) i.ospf = null;
+              } else {
+                ios.ospf ??= { process, routerId: this.e.primaryIf(this.d)?.ip ?? '0.0.0.0' };
+                this.mode = 'router';
+              }
+              this.changed(`router ospf ${process}`);
+            },
+          },
+        },
+      },
       'vtp': { help: 'Configure global VTP state', run: (c) => c.err(OOS('VTP') + ' VLANs are configured locally on each switch (transparent mode).') },
       'ntp': { help: 'Configure NTP', run: (c) => c.err(OOS('NTP configuration')) },
       'snmp-server': { help: 'Modify SNMP engine parameters', run: (c) => c.err(OOS('SNMP configuration')) },
@@ -1227,7 +1296,7 @@ export class IosShell implements Shell {
       if (name && /^Vlan\d+$/.test(name) && this.isSwitch()) {
         const v = Number(name.slice(4));
         if (v < 1 || v > 4094) return c.err('% Invalid VLAN number');
-        const nm = makeIface(this.devId, name, this.d.ifaces[0].mac.slice(0, 15) + (v % 256).toString(16).padStart(2, '0'), { type: 'svi' });
+        const nm = makeVlanInterface(this.d, name);
         this.d.ifaces.push(nm);
         i = nm;
         this.changed(`interface ${name}`);
@@ -1664,7 +1733,20 @@ export class IosShell implements Shell {
               },
             },
           },
-          ospf: { help: 'OSPF interface commands', run: (c) => c.err(OOS('OSPF')) },
+          ospf: {
+            help: 'Enable OSPF on a routed interface',
+            args: [['<process>', 'OSPF process ID'], ['area', 'Set the OSPF area'], ['<area>', 'OSPF area number']],
+            run: (c) => {
+              const [processArg, areaKeyword, areaArg] = c.args;
+              const process = Number(processArg);
+              const area = Number(areaArg);
+              if (!c.neg && (c.args.length !== 3 || areaKeyword?.toLowerCase() !== 'area' || process !== this.d.ios!.ospf?.process || !/^\d+$/.test(areaArg) || area > 4294967295)) return c.err('% Configure the OSPF process first. Usage: ip ospf <process> area <area>.');
+              each(c, (i) => {
+                if (!this.e.isRouter(this.d) || i.switchport) return '% OSPF requires a routed interface.';
+                i.ospf = c.neg ? null : { process, area };
+              }, c.neg ? 'no ip ospf' : `ip ospf ${process} area ${area}`);
+            },
+          },
         },
       },
       speed: {
@@ -1771,7 +1853,39 @@ export class IosShell implements Shell {
           },
         },
       },
-      'channel-group': { help: 'Etherchannel/port bundling configuration', run: (c) => c.err(OOS('EtherChannel') + ' Buy the redundant-uplink upgrade in the Shop instead.') },
+      encapsulation: {
+        help: 'Set tagged subinterface encapsulation',
+        children: {
+          dot1q: {
+            help: 'Set the IEEE 802.1Q VLAN tag',
+            args: [['<1-4094>', 'VLAN ID']],
+            run: (c) => {
+              const vlan = Number(c.args[0]);
+              const [i] = this.ifaces();
+              if (this.ifCtx.length !== 1 || !i?.name.includes('.') || i.switchport) return c.err('% Select a routed subinterface first.');
+              if (!c.neg && (c.args.length !== 1 || !Number.isInteger(vlan) || vlan < 1 || vlan > 4094)) return c.err('% Enter a VLAN tag from 1 to 4094.');
+              const parent = i.name.split('.')[0];
+              if (!c.neg && this.d.ifaces.some((other) => other !== i && other.name.startsWith(`${parent}.`) && other.dot1q === vlan)) return c.err('% This tag is already assigned on the parent interface.');
+              i.dot1q = c.neg ? null : vlan;
+              this.changed(c.neg ? 'no encapsulation dot1q' : `encapsulation dot1q ${vlan}`);
+            },
+          },
+        },
+      },
+      'channel-group': {
+        help: 'Assign a switch port to an EtherChannel',
+        args: [['<1-48>', 'Local channel group'], ['mode', 'Set negotiation mode'], ['active|passive|on', 'LACP or static bundling']],
+        run: (c) => {
+          const [number, keyword, value] = c.args;
+          const group = Number(number);
+          const mode = value?.toLowerCase();
+          if (!c.neg && (c.args.length !== 3 || keyword?.toLowerCase() !== 'mode' || !Number.isInteger(group) || group < 1 || group > 48 || (mode !== 'active' && mode !== 'passive' && mode !== 'on'))) return c.err('% Usage: channel-group <1-48> mode active|passive|on.');
+          const ports = this.ifaces();
+          if (ports.some((i) => swOnly(i))) return c.err('% Select a Layer 2 physical switch port.');
+          for (const i of ports) i.channel = c.neg ? null : { group, mode: mode as 'active' | 'passive' | 'on' };
+          this.changed(c.neg ? 'no channel-group' : `channel-group ${group} mode ${mode}`);
+        },
+      },
       cdp: { help: 'CDP interface subcommands', children: { enable: { help: 'Enable CDP on interface', run: () => {} } } },
     };
     if (this.isSwitch()) {

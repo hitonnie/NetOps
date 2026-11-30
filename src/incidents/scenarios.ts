@@ -9,6 +9,7 @@ import { type Device, type Iface, shortIf } from '../net/model';
 import type { Incident } from '../sim/types';
 import { EQUIP_POS, T } from '../world/layout';
 import { ROSTER, type RosterEntry } from '../world/roster';
+import { ADVANCED_SCENARIOS } from './advanced';
 import type { ScenarioDef, ScenarioHost } from './types';
 
 type D = Record<string, any>;
@@ -1497,6 +1498,7 @@ export const SCENARIOS: ScenarioDef[] = [
       h.e.net.ispUpstreamFilter = false;
     },
   },
+  ...ADVANCED_SCENARIOS,
 ];
 
 /** Generic incident for outages that no injected scenario explains (often caused by the player's own changes). */

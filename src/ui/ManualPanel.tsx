@@ -77,7 +77,7 @@ export function ManualPanel() {
   const current = MANUAL.find((a) => a.id === ui.manualArticle) ?? MANUAL[0];
   const sections = [...new Set(results.map((a) => a.section))];
   return (
-    <div style={{ display: 'grid', gridTemplateColumns: 'minmax(200px, 250px) 1fr', flex: 1, minHeight: 0 }}>
+    <div className="drawer-split manual-split">
       <nav style={{ overflow: 'auto', borderRight: '1px solid var(--border)', padding: 10 }} aria-label="Manual articles">
         <div className="row" style={{ marginBottom: 8 }}>
           <Icon name="search" size={18} />

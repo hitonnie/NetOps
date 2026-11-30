@@ -6,7 +6,7 @@
 import { money } from '../core/money';
 import { desktop } from '../core/platform';
 import { chance, int, makeRng, next, pick, range, type RngState, weighted } from '../core/rng';
-import { dayIndex, fmtClock, fmtDuration, isWeekend, minuteOfDay } from '../core/time';
+import { dayIndex, fmtClock, fmtDuration, isWeekend, MIN_PER_DAY, minuteOfDay } from '../core/time';
 import { complaint, type Failing, managerWelcome, NOISE, printerComplaint, thanks } from '../content/messages';
 import { SHOP, START_INVENTORY } from '../content/shop';
 import { COLLATERAL, SCENARIOS, scenarioById } from '../incidents/scenarios';
@@ -14,19 +14,19 @@ import type { ScenarioDef, ScenarioHost, SolutionStep } from '../incidents/types
 import { isUnsaved, restoreStartup, snapshotConfig } from '../net/config';
 import { bootMinutes, NetEngine } from '../net/engine';
 import { applyStatic, dhcpClientTick, dhcpRelease, dhcpRenew, enableDhcp } from '../net/hosts';
-import { isApipa, isValidIp } from '../net/ip';
+import { isApipa, isValidIp, isValidMask } from '../net/ip';
 import { IosShell } from '../net/cli/ios';
 import { LinuxShell } from '../net/cli/linux';
 import type { Shell, SimApi } from '../net/cli/shell';
 import { WindowsShell } from '../net/cli/windows';
 import { type Device, type Flow, type Iface, isIos, makeDevice, makeIface, emptyHost } from '../net/model';
 import { buildNetwork, connect, nextMac } from '../net/topology';
-import { createEmployees, decideMinute, deskOf, type PeopleHost, planDay, rosterOf, settleAfterLoad, updateMovement } from '../world/employees';
+import { createEmployees, decideMinute, deskOf, type PeopleHost, planDay, rosterOf, updateMovement } from '../world/employees';
 import { buildNavGrid, buildWalls, DESKS, EQUIP_POS, type NavGrid, type WallSeg } from '../world/layout';
 import { MANAGER_ID, PRINTER_FOR_ZONE, ROSTER, type RosterEntry, SERVICES_BY_DEPT } from '../world/roster';
 import type { Email, EmployeeState, GameState, Incident, Task } from './types';
 
-export const SAVE_KEY = 'netops-save-v1';
+const LEGACY_DESKTOP_SAVE_KEY = 'netops-save-v1';
 export const SAVE_VERSION = 4;
 export const SPEEDS = [0, 1, 2, 4, 8, 16];
 /** sim minutes per real second at 1x */
@@ -51,6 +51,8 @@ export interface ActionResult {
   ok: boolean;
   msg: string;
 }
+
+type SavedGameState = GameState & { frameRemainder?: number };
 
 export function prodLevel(p: number): { label: string; tone: 'good' | 'ok' | 'warn' | 'bad' | 'crit' } {
   if (p >= 90) return { label: 'Excellent', tone: 'good' };
@@ -144,17 +146,21 @@ export class Game implements SimApi, ScenarioHost, PeopleHost {
   lastSavedAt: number | null = null;
   private saveListeners = new Set<(ok: boolean) => void>();
 
-  constructor(state: GameState) {
+  constructor(state: SavedGameState) {
     this.s = state;
     this.engine = new NetEngine(state.net);
-    this.engine.now = state.t;
     this.engine.onLog = null;
     this.walls = buildWalls();
     this.nav = buildNavGrid(this.walls);
-    // resume on a whole minute so sub-stepping stays aligned
-    this.s.t = Math.floor(this.s.t);
-    this.engine.now = this.s.t;
-    settleAfterLoad(this);
+    this.engine.now = Math.floor(state.t);
+    this.subStep = Math.min(STEPS_PER_MIN - 1, Math.round((state.t - this.engine.now) * STEPS_PER_MIN));
+    if (typeof state.frameRemainder === 'number' && state.frameRemainder >= 0 && state.frameRemainder < SUB_STEP) {
+      this.minuteAcc = state.frameRemainder;
+    }
+    const tutorial = state.tutorial;
+    if (tutorial.active && tutorial.flags['tutorial-incident'] && !tutorial.incidentId) {
+      tutorial.incidentId = state.incidents.find((inc) => inc.scenario === 'port-shutdown' && inc.data.emp === 'e-akim' && (tutorial.step > 4 || inc.status !== 'resolved'))?.id;
+    }
   }
 
   static create(seed: number, opts: { tutorial: boolean; reproducible: boolean; hintMode: 'earned' | 'free' }): Game {
@@ -382,9 +388,10 @@ export class Game implements SimApi, ScenarioHost, PeopleHost {
     this.s.stats.commands++;
     this.flag('cli-used');
     const c = canon.toLowerCase();
-    if (c.startsWith('ipconfig')) this.flag('cmd-ipconfig');
+    const tutorial = this.tutorialIncident;
+    if (devId === tutorial?.data.dev && c.startsWith('ipconfig')) this.flag('cmd-ipconfig');
     if (c.startsWith('ping')) this.flag('cmd-ping');
-    if (c.startsWith('show ip interface brief') || c.startsWith('show interfaces status')) this.flag('cmd-show-int');
+    if (devId === tutorial?.data.sw && (c.startsWith('show ip interface brief') || c.startsWith('show interfaces status'))) this.flag('cmd-show-int');
     if (c.startsWith('enable')) this.flag('cmd-enable');
     if (c.startsWith('configure terminal')) this.flag('cmd-conf');
     this.markViewed(devId);
@@ -535,13 +542,13 @@ export class Game implements SimApi, ScenarioHost, PeopleHost {
     // whatever the frame rate, which keeps seeded runs reproducible
     this.minuteAcc += dtMin;
     let guard = 0;
-    while (this.minuteAcc >= SUB_STEP && guard++ < 2000) {
+    while (this.minuteAcc + 1e-9 >= SUB_STEP && guard++ < 2000) {
       this.minuteAcc -= SUB_STEP;
       updateMovement(this, SUB_STEP);
       this.subStep++;
       if (this.subStep >= STEPS_PER_MIN) {
         this.subStep = 0;
-        this.s.t = Math.round(this.s.t) + 1;
+        this.s.t = Math.floor(this.s.t) + 1;
         this.minuteTick();
       } else this.s.t = Math.floor(this.s.t) + this.subStep * SUB_STEP;
     }
@@ -554,9 +561,15 @@ export class Game implements SimApi, ScenarioHost, PeopleHost {
   }
 
   setSpeed(i: number): void {
-    this.s.speed = Math.max(0, Math.min(SPEEDS.length - 1, i));
-    if (i > 0) this.flag('speed-changed');
+    this.s.speed = this.s.gameOver || !Number.isFinite(i) ? 0 : Math.max(0, Math.min(SPEEDS.length - 1, Math.trunc(i)));
+    if (this.s.speed > 0) this.flag('speed-changed');
     this.touch();
+  }
+
+  continueInSandbox(): void {
+    this.s.sandboxMode = true;
+    this.s.gameOver = false;
+    this.setSpeed(1);
   }
 
   minuteTick(): void {
@@ -779,6 +792,18 @@ export class Game implements SimApi, ScenarioHost, PeopleHost {
     return this.s.incidents.filter((i) => i.status === 'open');
   }
 
+  get tutorialIncident(): Incident | undefined {
+    const id = this.s.tutorial.incidentId;
+    return id ? this.s.incidents.find((inc) => inc.id === id) : undefined;
+  }
+
+  replayTutorial(): void {
+    const incident = this.tutorialIncident;
+    const incidentId = incident?.status === 'resolved' ? undefined : incident?.id;
+    this.s.tutorial = { step: 0, active: true, done: false, flags: {}, incidentId };
+    this.touch();
+  }
+
   spawnScenario(def: ScenarioDef, opts?: { target?: string; delay?: number }): Incident | null {
     const inj = def.inject(this, opts);
     if (!inj) return null;
@@ -821,6 +846,13 @@ export class Game implements SimApi, ScenarioHost, PeopleHost {
     return inc;
   }
 
+  startPractice(def: ScenarioDef): boolean {
+    const incident = this.spawnScenario(def, { delay: 0 });
+    if (!incident) return false;
+    this.openIncident(incident);
+    return true;
+  }
+
   private openIncident(inc: Incident): void {
     const def = scenarioById(inc.scenario)!;
     const a = def.alert(this, inc);
@@ -839,7 +871,7 @@ export class Game implements SimApi, ScenarioHost, PeopleHost {
     this.feed(`${inc.id} opened (${SEV_LABEL[inc.severity]}): ${a.title}`, inc.security ? 'security' : 'bad');
     if (def.detect === 'ids') this.addEmail({ from: 'system', fromName: 'IDS · FW-EDGE', subject: `[ALERT] ${a.title}`, body: `${a.symptom}\n\nSeverity: ${SEV_LABEL[inc.severity]}\nSensor: FW-EDGE (inline)\nIncident: ${inc.id}`, kind: 'security', incidentId: inc.id });
     if (def.detect === 'monitoring') this.addEmail({ from: 'system', fromName: 'NMS Monitoring', subject: `[DOWN] ${a.title}`, body: `${a.symptom}\n\nIncident: ${inc.id}`, kind: 'system', incidentId: inc.id });
-    if (this.s.settings.autoSlow && this.s.speed > 2) this.s.speed = 1;
+    if (this.s.settings.autoSlow && this.s.speed > 1) this.s.speed = 1;
     if (inc.severity === 1) this.managerMsg(`${inc.id}: ${a.title}`, `I'm hearing about "${a.title.toLowerCase()}". This is hurting the whole company — please prioritise it and keep me posted.\n\n— Dana`, 'escalation');
     this.flag('incident-open');
   }
@@ -851,8 +883,12 @@ export class Game implements SimApi, ScenarioHost, PeopleHost {
     const day = dayIndex(now);
     // tutorial incident
     if (s.tutorial.active && !s.tutorial.done) {
-      if (s.tutorial.flags['tutorial-incident'] && !s.incidents.length) {
-        this.spawnScenario(scenarioById('port-shutdown')!, { target: 'e-akim', delay: 0.5 });
+      if (s.tutorial.flags['tutorial-incident'] && !s.tutorial.incidentId) {
+        const def = scenarioById('port-shutdown')!;
+        const incident = s.incidents.find((inc) => inc.scenario === def.id && inc.status !== 'resolved')
+          ?? this.spawnScenario(def, { target: 'e-akim', delay: 0 })
+          ?? this.spawnScenario(def, { delay: 0 });
+        if (incident) s.tutorial.incidentId = incident.id;
       }
       return;
     }
@@ -929,13 +965,14 @@ export class Game implements SimApi, ScenarioHost, PeopleHost {
       if (inc.status === 'resolved') continue;
       const def = scenarioById(inc.scenario);
       if (!def) continue;
+      const training = s.tutorial.active && inc.id === s.tutorial.incidentId;
       if (inc.status === 'latent' && inc.reportedAt !== null && s.t >= inc.reportedAt) {
         const userDetect = def.detect === 'users';
         const anyPresent = inc.affectedDevs.length === 0 || inc.affectedDevs.some((d) => {
           const o = this.ownerOf(d);
           return !o || this.employee(o.id)?.present;
         });
-        if (!userDetect || anyPresent) this.openIncident(inc);
+        if (training || !userDetect || anyPresent) this.openIncident(inc);
         else inc.reportedAt = s.t + 5;
       }
       def.tick?.(this, inc);
@@ -952,8 +989,8 @@ export class Game implements SimApi, ScenarioHost, PeopleHost {
           inc.timeline.push({ t: s.t, msg: 'Service appears restored (awaiting verification)' });
           this.feed(`${inc.id}: monitoring/users indicate service is restored — verify and close it.`, 'good');
           this.toast({ kind: 'good', title: `${inc.id} looks fixed — verify to close`, incidentId: inc.id });
-          this.flag('incident-fixed');
-        } else if (s.t - inc.fixedSince > 45) {
+          if (training) this.flag('incident-fixed');
+        } else if (!training && s.t - inc.fixedSince > 45) {
           this.closeIncident(inc, false);
           continue;
         }
@@ -961,7 +998,7 @@ export class Game implements SimApi, ScenarioHost, PeopleHost {
       // SLA escalation (the clock runs in business hours; security incidents run 24/7)
       const mod = minuteOfDay(s.t);
       if (inc.security || (!isWeekend(s.t) && mod >= 420 && mod < 1110)) inc.slaElapsed = (inc.slaElapsed ?? 0) + 1;
-      if (s.tutorial.active && !s.tutorial.done) inc.slaElapsed = Math.min(inc.slaElapsed, SLA[inc.severity] * 0.6);
+      if (training) inc.slaElapsed = Math.min(inc.slaElapsed, SLA[inc.severity] * 0.6);
       const elapsed = inc.slaElapsed;
       const sla = SLA[inc.severity];
       const level = elapsed > sla * 2 ? 2 : elapsed > sla ? 1 : 0;
@@ -985,8 +1022,10 @@ export class Game implements SimApi, ScenarioHost, PeopleHost {
         }
       }
     }
-    if (s.satisfaction <= 0 && !s.gameOver) {
+    if (s.satisfaction <= 0 && !s.gameOver && !s.sandboxMode) {
       s.gameOver = true;
+      s.speed = 0;
+      this.minuteAcc = 0;
       this.managerMsg('We need to talk', "I'm sorry, but the last few days have cost us too much. We're letting you go. (Game over — start a new game, or keep playing in sandbox mode.)", 'review');
     }
   }
@@ -1043,7 +1082,10 @@ export class Game implements SimApi, ScenarioHost, PeopleHost {
       }
     }
     if (inc.scenario === 'rogue-dhcp' && !s.tasks.some((t) => t.check === 'snooping')) this.addTask({ title: 'Harden SW-DQA with DHCP snooping', detail: "Prevent rogue DHCP servers: 'ip dhcp snooping', 'ip dhcp snooping vlan 20,30', and 'ip dhcp snooping trust' on the uplink Gi1/1/1.", kind: 'followup', incidentId: inc.id, check: 'snooping', checkArgs: {}, reward: 2, due: null, requester: null });
-    if (this.s.tutorial.active) this.flag('incident-verified');
+    if (s.tutorial.active && inc.id === s.tutorial.incidentId && verified) {
+      this.flag('incident-fixed');
+      this.flag('incident-verified');
+    }
   }
 
   useHint(id: string): ActionResult {
@@ -1118,7 +1160,10 @@ export class Game implements SimApi, ScenarioHost, PeopleHost {
       case 'power-toggle': {
         if (d.kind === 'isp') return { ok: false, msg: 'The ISP device is managed by the provider.' };
         d.powered = !d.powered;
-        if (!d.powered && d.ios) restoreStartup(d);
+        if (!d.powered) {
+          if (d.ios) restoreStartup(d);
+          this.shells.delete(devId);
+        }
         this.invalidate();
         return done(d.powered ? 'powered on' : 'powered off');
       }
@@ -1241,7 +1286,7 @@ export class Game implements SimApi, ScenarioHost, PeopleHost {
         const ip = String(args.ip);
         const mask = String(args.mask);
         const gw = String(args.gateway);
-        if (!isValidIp(ip) || !isValidIp(mask) || !isValidIp(gw)) return { ok: false, msg: 'Enter valid IPv4 address, mask and gateway.' };
+        if (!isValidIp(ip) || !isValidMask(mask) || !isValidIp(gw)) return { ok: false, msg: 'Enter a valid IPv4 address, subnet mask and gateway.' };
         applyStatic(this.engine, devId, { ip, mask, gateway: gw, dns: d.host.dns });
         return done(`printer static ${ip}`);
       }
@@ -1273,11 +1318,12 @@ export class Game implements SimApi, ScenarioHost, PeopleHost {
         enableDhcp(this.engine, devId);
         return done('set adapter to DHCP');
       case 'pc-static': {
+        if (!d.host) return { ok: false, msg: 'No IP settings.' };
         const ip = String(args.ip ?? '');
         const mask = String(args.mask ?? '');
         const gw = String(args.gateway ?? '');
         const dns = (args.dns as string[] | undefined) ?? [];
-        if (!isValidIp(ip) || !isValidIp(mask)) return { ok: false, msg: 'Enter a valid IPv4 address and subnet mask.' };
+        if (!isValidIp(ip) || !isValidMask(mask)) return { ok: false, msg: 'Enter a valid IPv4 address and subnet mask.' };
         if (gw && !isValidIp(gw)) return { ok: false, msg: 'Gateway is not a valid IPv4 address.' };
         for (const x of dns) if (x && !isValidIp(x)) return { ok: false, msg: `DNS server "${x}" is not a valid IPv4 address.` };
         applyStatic(this.engine, devId, { ip, mask, gateway: gw, dns: dns.filter(Boolean) });
@@ -1538,21 +1584,24 @@ export class Game implements SimApi, ScenarioHost, PeopleHost {
   /** Fast-forward to the next working morning (stops if an incident opens). */
   skipToMorning(): void {
     const s = this.s;
+    const isMorning = () => !isWeekend(s.t) && minuteOfDay(s.t) >= 400 && minuteOfDay(s.t) < 420;
+    if (this.skipping || s.gameOver || isMorning()) return;
     this.skipping = true;
-    const startOpen = this.openIncidents().length;
-    let guard = 0;
-    for (;;) {
-      if (guard++ > 4 * 1440) break;
-      const mod = minuteOfDay(s.t);
-      if (mod >= 400 && mod < 420 && !isWeekend(s.t)) break;
-      s.t += 1;
-      this.minuteTick();
-      for (const emp of s.employees) if (emp.state === 'walking') emp.path.length = 0;
-      updateMovement(this, 30);
-      if (this.openIncidents().length > startOpen) break;
+    this.minuteAcc = 0;
+    this.subStep = 0;
+    s.t = Math.floor(s.t);
+    const seen = new Set(this.openIncidents().map((inc) => inc.id));
+    try {
+      for (let elapsed = 0; elapsed < 4 * MIN_PER_DAY && !isMorning(); elapsed++) {
+        updateMovement(this, 1);
+        s.t += 1;
+        this.minuteTick();
+        if (s.gameOver || this.openIncidents().some((inc) => !seen.has(inc.id))) break;
+      }
+    } finally {
+      this.skipping = false;
+      this.notify();
     }
-    this.skipping = false;
-    this.notify();
   }
 
   // ===========================================================================
@@ -1581,20 +1630,16 @@ export class Game implements SimApi, ScenarioHost, PeopleHost {
   // Persistence
 
   serialize(): string {
-    for (const d of Object.values(this.s.net.devices)) if (d.logs.length > 120) d.logs.splice(0, d.logs.length - 120);
-    return JSON.stringify(this.s);
+    const devices = Object.fromEntries(Object.entries(this.s.net.devices).map(([id, d]) => [id, d.logs.length > 120 ? { ...d, logs: d.logs.slice(-120) } : d]));
+    return JSON.stringify({ ...this.s, frameRemainder: Math.max(0, this.minuteAcc), net: { ...this.s.net, devices } });
   }
 
-  /** Saves to the autosave file in the desktop app, or to localStorage in the browser. */
+  /** Writes the desktop autosave file. */
   save(): boolean {
+    if (!desktop) return false;
     let ok = false;
     try {
-      const json = this.serialize();
-      if (desktop) ok = desktop.writeSave(json);
-      else {
-        localStorage.setItem(SAVE_KEY, json);
-        ok = true;
-      }
+      ok = desktop.writeSave(this.serialize());
     } catch {
       ok = false;
     }
@@ -1609,25 +1654,24 @@ export class Game implements SimApi, ScenarioHost, PeopleHost {
   }
 
   static load(): Game | null {
-    try {
-      // desktop: the save file, falling back to a save from before the app had one
-      const raw = desktop?.readSave() ?? localStorage.getItem(SAVE_KEY);
-      if (!raw) return null;
-      const st = JSON.parse(raw) as GameState;
-      if (st.version !== SAVE_VERSION) return null;
-      return new Game(st);
-    } catch {
-      return null;
+    const bridge = desktop;
+    if (!bridge) return null;
+    // Older desktop builds stored progress in the Electron window's local storage.
+    const candidates = [() => bridge.readSave(), () => bridge.readSave(true), () => localStorage.getItem(LEGACY_DESKTOP_SAVE_KEY)];
+    for (const read of candidates) {
+      try {
+        const raw = read();
+        if (!raw) continue;
+        const st = JSON.parse(raw) as GameState;
+        if (st.version > SAVE_VERSION) return null;
+        if (st.version !== SAVE_VERSION) continue;
+        if (!Number.isFinite(st.t) || !Number.isInteger(st.speed) || st.speed < 0 || st.speed >= SPEEDS.length) continue;
+        return new Game(st);
+      } catch {
+        // A damaged file should not stop the next candidate from loading.
+      }
     }
-  }
-
-  static clearSave(): void {
-    try {
-      desktop?.clearSave();
-      localStorage.removeItem(SAVE_KEY);
-    } catch {
-      /* ignore */
-    }
+    return null;
   }
 
   // ===========================================================================

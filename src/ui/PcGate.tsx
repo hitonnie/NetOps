@@ -1,56 +1,31 @@
 import { type ReactNode, useEffect, useState } from 'react';
+import { gameIconUrl } from './icons';
 
-const MIN_W = 1024;
-const MIN_H = 600;
+const POINTER_QUERIES = ['(any-pointer: coarse)', '(any-pointer: fine)'] as const;
+const touchOnly = () => !!window.matchMedia?.(POINTER_QUERIES[0]).matches && !window.matchMedia?.(POINTER_QUERIES[1]).matches;
 
-const hasMouse = () => typeof window === 'undefined' || !window.matchMedia || window.matchMedia('(any-pointer: fine)').matches;
-const tooSmall = () => window.innerWidth < MIN_W || window.innerHeight < MIN_H;
-
-/** NetOps is a PC game: it needs a mouse + keyboard and a desktop-sized window. */
+/** NetOps uses a mouse and keyboard. */
 export function PcGate({ children }: { children: ReactNode }) {
-  const [mouse, setMouse] = useState(hasMouse);
-  const [small, setSmall] = useState(tooSmall);
-  const [ignoreSize, setIgnoreSize] = useState(false);
+  const [touch, setTouch] = useState(touchOnly);
   useEffect(() => {
-    const onResize = () => setSmall(tooSmall());
-    const mq = window.matchMedia?.('(any-pointer: fine)');
-    const onPointer = () => setMouse(hasMouse());
-    window.addEventListener('resize', onResize);
-    mq?.addEventListener?.('change', onPointer);
+    const queries = POINTER_QUERIES.map((query) => window.matchMedia?.(query));
+    const onPointer = () => setTouch(touchOnly());
+    for (const query of queries) query?.addEventListener?.('change', onPointer);
     return () => {
-      window.removeEventListener('resize', onResize);
-      mq?.removeEventListener?.('change', onPointer);
+      for (const query of queries) query?.removeEventListener?.('change', onPointer);
     };
   }, []);
 
-  if (!mouse) {
+  if (touch) {
     return (
       <div className="pc-gate" role="alert">
         <div className="modal">
-          <img src="/favicon.svg" alt="" width={64} height={64} style={{ imageRendering: 'pixelated' }} />
+          <img src={gameIconUrl()} alt="" width={64} height={64} style={{ imageRendering: 'pixelated' }} />
           <h2>NetOps is a PC game</h2>
           <p>It's built for a desktop or laptop with a mouse and keyboard — touch screens aren't supported. Open this page on your computer to play.</p>
         </div>
       </div>
     );
   }
-  return (
-    <>
-      {children}
-      {small && !ignoreSize && (
-        <div className="pc-gate" role="alert">
-          <div className="modal">
-            <img src="/favicon.svg" alt="" width={64} height={64} style={{ imageRendering: 'pixelated' }} />
-            <h2>Make the window bigger</h2>
-            <p>
-              NetOps needs at least {MIN_W}×{MIN_H} pixels — your window is {window.innerWidth}×{window.innerHeight}. Maximise the browser window (or press <kbd>F11</kbd> for full screen) for the best experience.
-            </p>
-            <button className="btn" onClick={() => setIgnoreSize(true)}>
-              Continue anyway
-            </button>
-          </div>
-        </div>
-      )}
-    </>
-  );
+  return children;
 }

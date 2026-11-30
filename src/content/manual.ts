@@ -425,6 +425,41 @@ FW-EDGE:   ip route 0.0.0.0 0.0.0.0 203.0.113.1     (→ ISP)
 - \`traceroute\` / \`tracert\` show where packets stop.`,
   },
   {
+    id: 'ospf',
+    title: 'OSPF neighbors and learned routes',
+    section: 'Layer 3',
+    tags: ['ospf', 'area', 'adjacency', 'routing'],
+    body: `In the branch lab, BR-R1 and BR-R2 exchange connected IPv4 prefixes over the transit link. OSPF process numbers are local. The interfaces need matching area IDs, the same IP subnet and mask, and distinct router IDs.
+
+1. Ping the other router's transit address.
+2. Use \`show ip ospf interface brief\` to compare the transit interfaces.
+3. Check \`show ip ospf neighbor\` for FULL and \`show ip route\` for O routes. Test the destination from an endpoint to verify the return path.
+
+Use \`ip ospf <process> area <area>\` in interface configuration mode. The branch model covers direct IPv4 peers and the connected prefixes they advertise.`,
+  },
+  {
+    id: 'etherchannel',
+    title: 'EtherChannel and LACP',
+    section: 'Layer 1–2',
+    tags: ['etherchannel', 'lacp', 'port-channel', 'bundle'],
+    body: `EtherChannel groups physical links into a single logical path. LACP active initiates negotiation. LACP passive responds, so two passive ends leave the bundle down.
+
+Run \`show etherchannel summary\` on both switches. P means a bundled member and s means a suspended member. Compare speed, duplex and VLAN settings across members. Configure member ports with \`channel-group <number> mode active\` or \`passive\`.
+
+The branch uses one forwarding path per bundle and moves to a surviving member if a link fails.`,
+  },
+  {
+    id: 'router-on-a-stick',
+    title: 'Router-on-a-stick and tagged gateways',
+    section: 'Layer 3',
+    tags: ['roas', 'router-on-a-stick', '802.1q', 'subinterface', 'inter-vlan'],
+    body: `A router-on-a-stick trunk carries multiple VLANs over one physical interface. Each tagged router subinterface provides a separate default gateway.
+
+Compare \`show interfaces trunk\` on the switch with the router's running configuration. The subinterface suffix is a name. The \`encapsulation dot1Q <vlan>\` command controls the actual VLAN tag.
+
+Verify the client reaches its gateway, then test a host in the other VLAN.`,
+  },
+  {
     id: 'nat',
     title: 'NAT / PAT at the edge',
     section: 'Layer 3',
@@ -689,7 +724,7 @@ systemctl status|restart <svc>   journalctl -u <svc>   ss -tulpn   df -h
 sudo journalctl --vacuum-size=500M   cat /etc/resolv.conf   top
 \`\`\`
 ## Out of scope
-Dynamic routing (OSPF/EIGRP/BGP), EtherChannel configuration, VTP, voice VLANs, IPv6, SNMP and AAA are not simulated — the CLI says so when you try them.`,
+The branch lab supports direct IPv4 OSPF neighbors, Layer 2 EtherChannel and tagged router subinterfaces. EIGRP, BGP, VTP, voice VLANs, IPv6, SNMP and AAA remain outside this simulation.`,
   },
   {
     id: 'simulation-notes',
@@ -700,7 +735,7 @@ Dynamic routing (OSPF/EIGRP/BGP), EtherChannel configuration, VTP, voice VLANs, 
 
 **Simplified:** STP timers/elections, TCP behaviour (latency/loss are estimated from utilisation), ACLs are stateful, PoE is allocated in port order, APs are autonomous (no controller), IPv4 only.
 
-**Not modelled:** dynamic routing protocols, EtherChannel config, VTP, QoS, IPv6, AAA/RADIUS, SNMP. Commands for these print an "outside the scope of this simulation" message.`,
+**Branch lab:** direct OSPF adjacencies and connected-prefix exchange, Layer 2 LACP with member failover, and tagged router subinterfaces. The simulator omits OSPF elections, multi-hop route propagation and EtherChannel load balancing.`,
   },
 ];
 

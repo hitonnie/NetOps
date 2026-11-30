@@ -1,6 +1,7 @@
-import { useEffect, useLayoutEffect, useRef, useState } from 'react';
-import type { Shell } from '../net/cli/shell';
+import { useEffect, useRef, useState } from 'react';
+import { pushLines, type Shell } from '../net/cli/shell';
 import { useGameTick, useUi } from './ctx';
+import { useFollowOutput } from './useFollowOutput';
 
 const SUGGEST: Record<Shell['kind'], string[]> = {
   ios: ['enable', 'show ip interface brief', 'show interfaces status', 'show logging', 'show running-config', 'show vlan brief', 'show interfaces trunk', 'show mac address-table', 'configure terminal', '?'],
@@ -14,14 +15,14 @@ export function Terminal({ shell, autoFocus = true }: { shell: Shell; autoFocus?
   const [, setN] = useState(0);
   const [input, setInput] = useState('');
   const [hIdx, setHIdx] = useState<number | null>(null);
-  const outRef = useRef<HTMLDivElement>(null);
   const inRef = useRef<HTMLInputElement>(null);
+  const output = useFollowOutput<HTMLDivElement>(shell, shell.lines.at(-1));
   const rerender = () => setN((n) => n + 1);
 
-  useLayoutEffect(() => {
-    const o = outRef.current;
-    if (o) o.scrollTop = o.scrollHeight;
-  });
+  useEffect(() => {
+    setInput('');
+    setHIdx(null);
+  }, [shell]);
 
   useEffect(() => {
     if (autoFocus) inRef.current?.focus();
@@ -35,6 +36,7 @@ export function Terminal({ shell, autoFocus = true }: { shell: Shell; autoFocus?
   };
 
   const onKey = (e: React.KeyboardEvent<HTMLInputElement>) => {
+    if (e.key === 'Escape') return;
     e.stopPropagation();
     if (e.key === 'Enter') {
       e.preventDefault();
@@ -81,25 +83,34 @@ export function Terminal({ shell, autoFocus = true }: { shell: Shell; autoFocus?
       rerender();
       return;
     }
-    if (e.ctrlKey && (e.key === 'c' || e.key === 'C') && !window.getSelection()?.toString()) {
+    if (e.ctrlKey && (e.key === 'c' || e.key === 'C')) {
+      if (e.currentTarget.selectionStart !== e.currentTarget.selectionEnd || window.getSelection()?.toString()) return;
       e.preventDefault();
-      shell.lines.push({ t: `${shell.prompt()}${input}^C`, k: 'in' });
+      pushLines(shell, `${shell.prompt()}${input}^C`, 'in');
+      shell.cancelConfirmation?.();
       setInput('');
+      setHIdx(null);
       rerender();
       return;
     }
-    if (e.ctrlKey && (e.key === 'z' || e.key === 'Z') && shell.kind === 'ios') {
+    if (e.ctrlKey && (e.key === 'z' || e.key === 'Z') && shell.kind === 'ios' && !shell.busy) {
       e.preventDefault();
-      run('end');
+      run('ctrl-z');
     }
   };
 
   const lines = shell.lines.slice(-600);
   return (
     <div className="term" onClick={() => !window.getSelection()?.toString() && inRef.current?.focus()}>
-      <div className="term-out" ref={outRef} role="log" aria-live="polite" aria-label="Terminal output">
-        {lines.map((l, i) => (
-          <div key={i} className={l.k ?? ''}>
+      <div
+        className="term-out"
+        {...output}
+        role="log"
+        aria-live="polite"
+        aria-label="Terminal output"
+      >
+        {lines.map((l) => (
+          <div key={l.id} className={l.k ?? ''}>
             {l.t || ' '}
           </div>
         ))}
@@ -123,6 +134,7 @@ export function Terminal({ shell, autoFocus = true }: { shell: Shell; autoFocus?
           <button
             key={s}
             className="btn small ghost mono"
+            disabled={shell.busy}
             style={{ fontSize: 12.5, padding: '1px 6px' }}
             onClick={(e) => {
               e.stopPropagation();

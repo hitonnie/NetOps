@@ -1,17 +1,14 @@
 import { createContext, useContext, useSyncExternalStore } from 'react';
 import type { Camera } from '../render/renderer';
 import type { Game } from '../sim/game';
+import type { WindowBounds } from './windowBounds';
 
 export type DrawerId = 'inbox' | 'tasks' | 'shop' | 'manager' | 'manual' | 'network' | 'feed' | 'settings';
 
-export interface DevWindow {
+export interface DevWindow extends WindowBounds {
   id: string;
   devId: string;
   tab: string;
-  x: number;
-  y: number;
-  w: number;
-  h: number;
   z: number;
 }
 
@@ -24,6 +21,7 @@ export interface UiState {
   cables: 'auto' | 'all' | 'off';
   overlay: 'none' | 'wifi' | 'health';
   expandedIncident: string | null;
+  incidentsOpen: boolean;
   manualArticle: string | null;
   inboxSel: string | null;
   showShortcuts: boolean;
@@ -39,9 +37,11 @@ export interface UiApi {
   focusWindow: (id: string) => void;
   setDrawer: (d: DrawerId | null) => void;
   openManual: (article: string) => void;
+  showIncident: (id: string) => void;
   select: (devId: string | null) => void;
   selectEmp: (id: string | null) => void;
   flyTo: (x: number, y: number, zoom?: number) => void;
+  fitOffice: () => void;
   cameraRef: { current: Camera };
   /** go to the title screen, or switch to a freshly created game */
   restart: (g?: Game) => void;

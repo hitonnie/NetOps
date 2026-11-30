@@ -1,6 +1,6 @@
 /**
- * Network state model. Everything here is plain serialisable data so it can be
- * saved to localStorage. Behaviour lives in engine.ts and the CLI modules.
+ * Network state uses plain serialisable data for desktop saves.
+ * Behaviour lives in engine.ts and the CLI modules.
  */
 
 export type DeviceKind =
@@ -83,6 +83,9 @@ export interface Iface {
   aclIn: string | null;
   aclOut: string | null;
   nat: 'inside' | 'outside' | null;
+  dot1q?: number | null;
+  ospf?: { process: number; area: number } | null;
+  channel?: { group: number; mode: 'active' | 'passive' | 'on' } | null;
   // Physical
   speed: 'auto' | '10' | '100' | '1000';
   duplex: 'auto' | 'full' | 'half';
@@ -167,6 +170,7 @@ export interface IosConfig {
   ipRouting: boolean;
   defaultGateway: string | null;
   routes: StaticRoute[];
+  ospf?: { process: number; routerId: string } | null;
   dhcpPools: DhcpPool[];
   dhcpExcluded: { start: string; end: string }[];
   dhcpBindings: DhcpBinding[];
@@ -418,6 +422,12 @@ export function makeIface(devId: string, name: string, mac: string, opts: Partia
     counters: emptyCounters(),
     ...opts,
   };
+}
+
+export function makeVlanInterface(d: Device, name: string): Iface {
+  const vlan = Number(name.slice(4));
+  const mac = d.ifaces[0].mac.slice(0, 15) + (vlan % 256).toString(16).padStart(2, '0');
+  return makeIface(d.id, name, mac, { type: 'svi' });
 }
 
 export function emptyIos(): IosConfig {

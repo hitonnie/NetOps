@@ -2,7 +2,7 @@
  * Running/startup configuration snapshots and IOS-style config rendering.
  */
 import type { AclEntry, AddrSpec, Device, Iface, IosConfig, PortMatch } from './model';
-import { formatVlanList, parseVlanList } from './model';
+import { formatVlanList, makeVlanInterface, parseVlanList } from './model';
 
 const IFACE_CFG_KEYS = [
   'shutdown',
@@ -27,7 +27,7 @@ const IFACE_CFG_KEYS = [
   'dhcpSnoopTrust',
 ] as const;
 
-type IfaceCfg = Pick<Iface, (typeof IFACE_CFG_KEYS)[number]> & { name: string };
+type IfaceCfg = Pick<Iface, (typeof IFACE_CFG_KEYS)[number] | 'dot1q' | 'ospf' | 'channel'> & { name: string };
 
 interface ConfigSnapshot {
   name: string;
@@ -39,12 +39,14 @@ function cleanIos(ios: IosConfig): ConfigSnapshot['ios'] {
   const { dhcpBindings: _b, dhcpConflicts: _c, startup: _s, ...rest } = ios;
   const copy = JSON.parse(JSON.stringify(rest)) as ConfigSnapshot['ios'];
   for (const acl of copy.acls) for (const e of acl.entries) e.hits = 0;
+  if (!copy.ospf) delete copy.ospf;
   return copy;
 }
 
 function ifaceCfg(i: Iface): IfaceCfg {
   const o: Record<string, unknown> = { name: i.name };
   for (const k of IFACE_CFG_KEYS) o[k] = JSON.parse(JSON.stringify(i[k] ?? null));
+  for (const k of ['dot1q', 'ospf', 'channel'] as const) if (i[k] != null) o[k] = JSON.parse(JSON.stringify(i[k]));
   if (o.portSecurity) (o.portSecurity as { violations: number }).violations = 0;
   return o as unknown as IfaceCfg;
 }
@@ -66,11 +68,14 @@ export function restoreStartup(d: Device): void {
   const { dhcpBindings, dhcpConflicts, startup } = d.ios;
   d.name = snap.name;
   d.ios = { ...snap.ios, dhcpBindings, dhcpConflicts, startup } as IosConfig;
-  for (const ic of snap.ifaces) {
-    const i = d.ifaces.find((x) => x.name === ic.name);
-    if (!i) continue;
-    Object.assign(i, ic);
-  }
+  const running = new Map(d.ifaces.map((i) => [i.name, i]));
+  const restored = snap.ifaces.flatMap((ic) => {
+    const iface = running.get(ic.name) ?? (/^Vlan\d+$/.test(ic.name) ? makeVlanInterface(d, ic.name) : null);
+    if (!iface) return [];
+    running.delete(ic.name);
+    return [Object.assign(iface, { dot1q: null, ospf: null, channel: null }, ic)];
+  });
+  d.ifaces = [...restored, ...[...running.values()].filter((i) => i.type !== 'svi')];
 }
 
 // ---------------------------------------------------------------------------
@@ -159,6 +164,9 @@ export function renderIfaceConfig(d: Device, i: Iface): string[] {
   if (i.aclIn) out.push(` ip access-group ${i.aclIn} in`);
   if (i.aclOut) out.push(` ip access-group ${i.aclOut} out`);
   if (i.nat) out.push(` ip nat ${i.nat}`);
+  if (i.dot1q) out.push(` encapsulation dot1Q ${i.dot1q}`);
+  if (i.ospf) out.push(` ip ospf ${i.ospf.process} area ${i.ospf.area}`);
+  if (i.channel) out.push(` channel-group ${i.channel.group} mode ${i.channel.mode}`);
   if (i.speed !== 'auto') out.push(` speed ${i.speed}`);
   if (i.duplex !== 'auto') out.push(` duplex ${i.duplex}`);
   if (i.poe === 'never') out.push(' power inline never');
@@ -213,6 +221,7 @@ export function renderRunningConfig(d: Device): string[] {
   }
   if (ios.defaultGateway) body.push(`ip default-gateway ${ios.defaultGateway}`);
   for (const r of ios.routes) body.push(`ip route ${r.net} ${r.mask} ${r.iface ?? ''}${r.iface && r.nextHop ? ' ' : ''}${r.nextHop ?? ''}${r.ad !== 1 ? ` ${r.ad}` : ''}`);
+  if (ios.ospf) body.push('!', `router ospf ${ios.ospf.process}`, ` router-id ${ios.ospf.routerId}`);
   for (const n of ios.natRules) body.push(`ip nat inside source list ${n.acl} interface ${n.outsideIface}${n.overload ? ' overload' : ''}`);
   body.push('!');
   for (const acl of ios.acls) {

@@ -11,6 +11,8 @@ import { type DevWindow, useGameTick, useUi } from './ctx';
 import { ConfirmButton } from './ConfirmButton';
 import { Icon } from './icons';
 import { Terminal } from './Terminal';
+import { useFollowOutput } from './useFollowOutput';
+import { fitDeviceWindow, WINDOW_MARGIN, type WindowBounds } from './windowBounds';
 
 const KIND_LABEL: Record<string, string> = {
   pc: 'Desktop PC',
@@ -415,15 +417,13 @@ function ConfigTab({ d }: { d: Device }) {
 
 function LogsTab({ d }: { d: Device }) {
   const [q, setQ] = useState('');
-  const ref = useRef<HTMLPreElement>(null);
-  const logs = d.logs.filter((l) => !q || l.msg.toLowerCase().includes(q.toLowerCase()));
-  useEffect(() => {
-    if (ref.current) ref.current.scrollTop = ref.current.scrollHeight;
-  });
+  const query = q.toLowerCase();
+  const logs = d.logs.filter((l) => l.msg.toLowerCase().includes(query));
+  const output = useFollowOutput<HTMLPreElement>(query, logs.at(-1));
   return (
     <div className="stack">
       <input type="search" placeholder="Filter logs (e.g. LINK, DHCP, error)…" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Filter logs" />
-      <pre className="pre" ref={ref} style={{ maxHeight: 400, whiteSpace: 'pre-wrap' }}>
+      <pre className="pre" {...output} style={{ maxHeight: 400, whiteSpace: 'pre-wrap' }}>
         {logs.length ? logs.map((l) => (isIos(d) ? l.msg : `${fmtClock(l.t, true)} ${l.msg}`)).join('\n') : 'No log messages.'}
       </pre>
     </div>
@@ -871,17 +871,18 @@ function IspTab({ d }: { d: Device }) {
 
 // ---------------------------------------------------------------------------
 
-export function DeviceWindow({ w }: { w: DevWindow }) {
+export function DeviceWindow({ w, bounds, workspace }: { w: DevWindow; bounds: WindowBounds; workspace: { width: number; height: number } }) {
   const { game, ui, setUi, closeWindow, focusWindow } = useUi();
   useGameTick(game);
   const d = game.dev(w.devId);
-  const drag = useRef<{ x: number; y: number; wx: number; wy: number } | null>(null);
+  const gesture = useRef<{ x: number; y: number; bounds: WindowBounds; resize: boolean } | null>(null);
+  const style = { left: bounds.x, top: bounds.y, width: bounds.w, height: bounds.h, zIndex: w.z };
   useEffect(() => {
     game.markViewed(w.devId);
   }, [game, w.devId]);
   if (!d) {
     return (
-      <div className="window" style={{ left: w.x, top: w.y, width: 360, height: 160, zIndex: 30 + w.z }}>
+      <div className="window" style={style}>
         <div className="win-title">
           <h3>Device removed</h3>
           <span className="grow" />
@@ -900,24 +901,30 @@ export function DeviceWindow({ w }: { w: DevWindow }) {
     if (t === 'cli') game.flag('opened-cli');
   };
   const shell = tab === 'cli' ? game.getShell(d.id) : null;
-  const onDown = (e: React.PointerEvent) => {
-    if ((e.target as HTMLElement).closest('button')) return;
-    (e.target as HTMLElement).setPointerCapture(e.pointerId);
-    drag.current = { x: e.clientX, y: e.clientY, wx: w.x, wy: w.y };
-    focusWindow(w.id);
+  const onDown = (e: React.PointerEvent<HTMLElement>, resize: boolean) => {
+    if (e.button !== 0 || (e.target as Element).closest('button')) return;
+    e.currentTarget.setPointerCapture(e.pointerId);
+    gesture.current = { x: e.clientX, y: e.clientY, bounds, resize };
   };
   const onMove = (e: React.PointerEvent) => {
-    const g = drag.current;
+    const g = gesture.current;
     if (!g) return;
-    const nx = Math.max(0, Math.min(window.innerWidth - 120, g.wx + e.clientX - g.x));
-    const ny = Math.max(0, Math.min(window.innerHeight - 100, g.wy + e.clientY - g.y));
-    setUi((u) => ({ ...u, windows: u.windows.map((x) => (x.id === w.id ? { ...x, x: nx, y: ny } : x)) }));
+    const start = g.bounds;
+    const dx = e.clientX - g.x;
+    const dy = e.clientY - g.y;
+    const next = g.resize
+      ? { ...start, w: Math.min(start.w + dx, workspace.width - start.x - WINDOW_MARGIN), h: Math.min(start.h + dy, workspace.height - start.y - WINDOW_MARGIN) }
+      : { ...start, x: start.x + dx, y: start.y + dy };
+    const fitted = fitDeviceWindow(next, workspace.width, workspace.height);
+    const changed = g.resize ? fitted : { x: fitted.x, y: fitted.y };
+    setUi((u) => ({ ...u, windows: u.windows.map((x) => (x.id === w.id ? { ...x, ...changed } : x)) }));
   };
+  const endGesture = () => { gesture.current = null; };
   const focused = ui.focusedWin === w.id;
   return (
     <section
       className={`window ${focused ? 'focused' : ''}`}
-      style={{ left: w.x, top: w.y, width: w.w, height: w.h, zIndex: 30 + w.z }}
+      style={style}
       onPointerDownCapture={() => !focused && focusWindow(w.id)}
       role="dialog"
       aria-label={`${d.name} inspector`}
@@ -928,10 +935,10 @@ export function DeviceWindow({ w }: { w: DevWindow }) {
         }
       }}
     >
-      <div className="win-title" onPointerDown={onDown} onPointerMove={onMove} onPointerUp={() => (drag.current = null)}>
+      <div className="win-title" onPointerDown={(e) => onDown(e, false)} onPointerMove={onMove} onLostPointerCapture={endGesture}>
         <Icon name={KIND_ICON[d.kind] ?? 'info'} size={20} style={{ color: d.kind === 'rogue' ? '#ffd166' : '#ffffff' }} />
-        <h3>{d.kind === 'rogue' ? 'Unknown device' : d.name}</h3>
-        <span className="dim" style={{ fontSize: 14 }}>
+        <h3 title={d.name}>{d.kind === 'rogue' ? 'Unknown device' : d.name}</h3>
+        <span className="dim win-kind">
           {KIND_LABEL[d.kind]}
         </span>
         <span className="grow" />
@@ -963,6 +970,7 @@ export function DeviceWindow({ w }: { w: DevWindow }) {
         {tab === 'printer' && <PrinterTab d={d} />}
         {tab === 'isp' && <IspTab d={d} />}
       </div>
+      <div className="win-resize" aria-hidden="true" onPointerDown={(e) => onDown(e, true)} onPointerMove={onMove} onLostPointerCapture={endGesture} />
     </section>
   );
 }

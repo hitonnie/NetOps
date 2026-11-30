@@ -60,7 +60,7 @@ const KIND_LABEL: Record<Email['kind'], { label: string; color: string }> = {
 };
 
 function Inbox() {
-  const { game, ui, setUi } = useUi();
+  const { game, ui, setUi, setDrawer, showIncident } = useUi();
   const [filter, setFilter] = useState<'all' | 'unread' | 'incident' | 'starred' | 'archived'>('all');
   const mails = game.s.inbox
     .filter((m) => (filter === 'archived' ? m.archived : !m.archived))
@@ -94,7 +94,7 @@ function Inbox() {
           Mark all read
         </button>
       </div>
-      <div style={{ display: 'grid', gridTemplateColumns: 'minmax(220px, 300px) 1fr', flex: 1, minHeight: 0 }}>
+      <div className="drawer-split">
         <div style={{ overflow: 'auto', borderRight: '1px solid var(--border)' }} role="list" aria-label="Messages">
           {mails.length === 0 && <div className="muted" style={{ padding: 14 }}>No messages.</div>}
           {mails.map((m) => (
@@ -129,7 +129,10 @@ function Inbox() {
               </div>
               <div className="row wrap" style={{ margin: '10px 0' }}>
                 {sel.incidentId && (
-                  <button className="btn small primary" onClick={() => setUi((u) => ({ ...u, expandedIncident: sel.incidentId, drawer: null }))}>
+                  <button className="btn small primary" onClick={() => {
+                    setDrawer(null);
+                    showIncident(sel.incidentId!);
+                  }}>
                     <Icon name="warning" size={16} /> Open {sel.incidentId}
                   </button>
                 )}
@@ -177,7 +180,7 @@ function Inbox() {
 // ---------------------------------------------------------------------------
 
 function Tasks() {
-  const { game, setUi } = useUi();
+  const { game, showIncident } = useUi();
   const [note, setNote] = useState('');
   const open = game.openIncidents();
   const tasks = game.s.tasks.filter((t) => t.kind !== 'note');
@@ -193,7 +196,7 @@ function Tasks() {
           <div className="row" style={{ gap: 6 }}>
             <span className={`chip sev-${inc.severity}`}>{SEV_LABEL[inc.severity]}</span>
             {inc.security && <span className="chip sec">⚠ SECURITY</span>}
-            <button className="linkish" onClick={() => setUi((u) => ({ ...u, expandedIncident: inc.id }))}>
+            <button className="linkish" onClick={() => showIncident(inc.id)}>
               {inc.id}
             </button>
           </div>
@@ -472,6 +475,7 @@ function Settings() {
   const [seed, setSeed] = useState('');
   const [repro, setRepro] = useState(false);
   const [saved, setSaved] = useState<string | null>(null);
+  const [gameMenuError, setGameMenuError] = useState<string | null>(null);
   const set = (patch: Partial<typeof st>) => {
     Object.assign(st, patch);
     game.touch();
@@ -502,44 +506,41 @@ function Settings() {
       </label>
       <button
         className="btn small"
-        onClick={() => {
-          game.s.tutorial = { step: 0, active: true, done: false, flags: {} };
-          game.touch();
-        }}
+        onClick={() => game.replayTutorial()}
       >
         <Icon name="help" size={16} /> Replay tutorial
       </button>
       <button className="btn small" onClick={() => setUi((u) => ({ ...u, showShortcuts: true, drawer: null }))}>
         <Icon name="info" size={16} /> Keyboard shortcuts
       </button>
-      <div className="section-title">Save</div>
-      <div className="row">
-        <span className="chip fixed">AUTOSAVE: ON</span>
-        <span className="muted">{game.lastSavedAt ? `Last saved ${new Date(game.lastSavedAt).toLocaleTimeString()}` : 'Not saved yet this session'}</span>
-      </div>
-      <div className="muted" style={{ fontSize: 14.5 }}>
-        {desktop ? (
-          <>
-            Your progress is written to a save file on this PC every {AUTOSAVE_MS / 1000} seconds and when you close the game (the previous save is kept as a backup):
+      {desktop ? (
+        <>
+          <div className="section-title">Save</div>
+          <div className="row">
+            <span className="chip fixed">AUTOSAVE: ON</span>
+            <span className="muted">{game.lastSavedAt ? `Last saved ${new Date(game.lastSavedAt).toLocaleTimeString()}` : 'Waiting for the first save'}</span>
+          </div>
+          <div className="muted" style={{ fontSize: 14.5 }}>
+            Your game autosaves to this file every {AUTOSAVE_MS / 1000} seconds and when you close the game. NetOps keeps the previous save as a backup.
             <div className="mono" style={{ wordBreak: 'break-all', marginTop: 4 }}>
               {desktop.saveLocation}
             </div>
-          </>
-        ) : (
-          <>Progress saves automatically to this browser every {AUTOSAVE_MS / 1000} seconds and when you leave the page.</>
-        )}
-      </div>
-      <div className="row wrap">
-        <button className="btn small" onClick={() => setSaved(game.save() ? 'Saved.' : 'Could not save (storage unavailable).')}>
-          <Icon name="save" size={16} /> Save now
-        </button>
-        {desktop && (
-          <button className="btn small" onClick={() => desktop?.openSaveFolder()}>
-            <Icon name="archive" size={16} /> Open save folder
-          </button>
-        )}
-        {saved && <span className="muted">{saved}</span>}
-      </div>
+          </div>
+          <div className="row wrap">
+            <button className="btn small" onClick={() => setSaved(game.save() ? 'Saved.' : 'Save failed. Storage is unavailable.')}>
+              <Icon name="save" size={16} /> Save now
+            </button>
+            <button className="btn small" onClick={async () => {
+              setSaved(await desktop?.openSaveFolder().catch(() => false) ? null : 'Save folder unavailable.');
+            }}>
+              <Icon name="archive" size={16} /> Open save folder
+            </button>
+            {saved && <span className="muted">{saved}</span>}
+          </div>
+        </>
+      ) : (
+        <p className="muted">Refreshing the page resets your progress.</p>
+      )}
       <div className="section-title">New game</div>
       <div className="muted" style={{ fontSize: 14.5 }}>
         Current seed: <span className="mono">{game.s.seed}</span>
@@ -557,25 +558,37 @@ function Settings() {
           className="btn"
           confirmLabel="Click again — current progress is lost"
           onConfirm={() => {
-            Game.clearSave();
             const g = Game.create(seed ? Number(seed) >>> 0 : (Math.random() * 2 ** 32) >>> 0, { tutorial: false, reproducible: repro, hintMode: st.hintMode });
-            g.save();
+            if (desktop && !g.save()) {
+              setGameMenuError('Save failed. Your current game is still open.');
+              return;
+            }
             restart(g);
           }}
         >
           Start new game
         </ConfirmButton>
-        <button
-          className="btn"
-          onClick={() => {
-            game.save();
-            restart();
-          }}
-          title="Return to the title screen (your game is kept unless you start a new one)"
-        >
-          Title screen
-        </button>
+        {desktop ? (
+          <button
+            className="btn"
+            onClick={() => {
+              if (!game.save()) {
+                setGameMenuError('Save failed. Your current game is still open.');
+                return;
+              }
+              restart();
+            }}
+            title="Save your progress and return to the title screen"
+          >
+            Title screen
+          </button>
+        ) : (
+          <ConfirmButton confirmLabel="Click again to end this session" onConfirm={() => restart()}>
+            Title screen
+          </ConfirmButton>
+        )}
       </div>
+      {gameMenuError && <p className="tone-warn" role="alert">{gameMenuError}</p>}
     </div>
   );
 }

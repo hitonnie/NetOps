@@ -185,10 +185,11 @@ export interface GameState {
   score: number;
   hintTokens: number;
   settings: Settings;
-  tutorial: { step: number; active: boolean; done: boolean; flags: Record<string, boolean> };
+  tutorial: { step: number; active: boolean; done: boolean; flags: Record<string, boolean>; incidentId?: string };
   changes: { t: number; dev: string; what: string }[];
   feed: FeedItem[];
   gameOver: boolean;
+  sandboxMode?: boolean;
   days: DaySummary[];
   seq: number;
   stats: { resolved: number; breaches: number; commands: number; hintsUsed: number; securityResolved: number };

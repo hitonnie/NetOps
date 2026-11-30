@@ -27,7 +27,7 @@ export function dhcpRenew(engine: NetEngine, devId: string): { ok: boolean; reas
   h.lastDhcpAttempt = engine.now;
   const r = engine.dhcpExchange(devId);
   if (r.ok) {
-    const changed = i.ip !== r.ip || h.gateway !== r.gw || i.mask !== r.mask || (h.dnsFromDhcp && h.dns.join() !== r.dns.join());
+    const changed = i.ip !== r.ip || h.gateway !== r.gw || i.mask !== r.mask || h.domain !== r.domain || (h.dnsFromDhcp && h.dns.join() !== r.dns.join());
     i.ip = r.ip;
     i.mask = r.mask;
     h.ip = r.ip;

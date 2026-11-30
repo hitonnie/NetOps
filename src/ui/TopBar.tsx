@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { XpBar } from '@/components/ui/8bit-xp-bar';
 import { money } from '../core/money';
 import { AUTOSAVE_MS, desktop } from '../core/platform';
-import { daylight, fmtClock, fmtDay, minuteOfDay } from '../core/time';
+import { daylight, fmtClock, fmtDay, isWeekend, minuteOfDay } from '../core/time';
 import { prodLevel, rankProgress, SPEEDS } from '../sim/game';
 import { useGameTick, useUi } from './ctx';
 import { Icon } from './icons';
@@ -17,7 +17,7 @@ const TONE_FILL: Record<string, string> = {
 const LEVEL_UP_MS = 6000;
 
 export function TopBar() {
-  const { game, setDrawer, setUi } = useUi();
+  const { game, setDrawer, showIncident } = useUi();
   useGameTick(game);
   const s = game.s;
   const p = Math.max(0, Math.min(100, s.productivity));
@@ -27,7 +27,7 @@ export function TopBar() {
   const mod = minuteOfDay(s.t);
   const night = daylight(s.t) < 0.4;
   const anyPresent = s.employees.some((e) => e.present);
-  const canSkip = !anyPresent && (mod >= 1110 || mod < 380);
+  const canSkip = !anyPresent && (isWeekend(s.t) || mod >= 1110 || mod < 380);
   const sec = game.openIncidents().filter((i) => i.security);
   const sat = s.satisfaction;
   const satLabel = sat >= 75 ? 'Confident' : sat >= 50 ? 'Satisfied' : sat >= 30 ? 'Concerned' : 'Unhappy';
@@ -63,7 +63,7 @@ export function TopBar() {
         </b>
       </button>
       {sec.length > 0 && (
-        <button className="sec-banner" onClick={() => setUi((u) => ({ ...u, expandedIncident: sec[0].id }))} aria-label={`${sec.length} active security threat${sec.length > 1 ? 's' : ''}`}>
+        <button className="sec-banner" onClick={() => showIncident(sec[0].id)} aria-label={`${sec.length} active security threat${sec.length > 1 ? 's' : ''}`}>
           <Icon name="shield" size={18} /> SECURITY THREAT ({sec.length})
         </button>
       )}
@@ -87,7 +87,7 @@ export function TopBar() {
             <Icon name="skip" size={16} /> Skip to morning
           </button>
         )}
-        <AutosaveBadge />
+        {desktop && <AutosaveBadge />}
         <button className="btn ghost" onClick={() => setDrawer('settings')} aria-label="Settings and game menu" title="Settings & game menu">
           <Icon name="settings" />
         </button>
@@ -130,10 +130,9 @@ function AutosaveBadge() {
       window.clearTimeout(t);
     };
   }, [game]);
-  const where = desktop ? 'to a save file on this PC' : 'in this browser';
   const last = game.lastSavedAt ? ` Last saved ${new Date(game.lastSavedAt).toLocaleTimeString()}.` : '';
   return (
-    <span className={`autosave ${flash ? 'just' : ''}`} title={`Autosave is on: every ${AUTOSAVE_MS / 1000} seconds and when you close the game, ${where}.${last}`} role="status">
+    <span className={`autosave ${flash ? 'just' : ''}`} title={`Your game autosaves to a file every ${AUTOSAVE_MS / 1000} seconds and when you close the game.${last}`} role="status">
       <Icon name="save" size={18} /> {flash ? 'SAVED' : 'AUTO'}
     </span>
   );

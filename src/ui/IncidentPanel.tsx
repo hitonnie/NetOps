@@ -21,7 +21,7 @@ function IncidentCard({ inc }: { inc: Incident }) {
   const deskTarget = inc.area.includes('desk') && inc.affectedDevs.length === 1 ? game.dev(inc.affectedDevs[0]) : null;
   const toggle = () => {
     setUi((u) => ({ ...u, expandedIncident: expanded ? null : inc.id }));
-    game.flag('incident-viewed');
+    if (inc.id === game.s.tutorial.incidentId) game.flag('incident-viewed');
   };
   const verify = () => {
     const r = game.verifyIncident(inc.id);
@@ -147,7 +147,7 @@ function IncidentCard({ inc }: { inc: Incident }) {
 }
 
 export function IncidentPanel() {
-  const { game } = useUi();
+  const { game, ui, setUi } = useUi();
   useGameTick(game);
   const [showResolved, setShowResolved] = useState(false);
   const open = game
@@ -156,7 +156,7 @@ export function IncidentPanel() {
     .sort((a, b) => Number(b.security) - Number(a.security) || a.severity - b.severity || (a.reportedAt ?? 0) - (b.reportedAt ?? 0));
   const resolved = game.s.incidents.filter((i) => i.status === 'resolved').slice(-4).reverse();
   return (
-    <section className="incidents" aria-label="Incidents">
+    <section id="incidents" className={`incidents ${ui.incidentsOpen ? 'is-open' : ''}`} aria-label="Incidents">
       <div className="inc-head">
         <Icon name="warning" size={18} style={{ color: open.length ? 'var(--bad)' : 'var(--good)' }} />
         <span>{open.length ? `${open.length} active incident${open.length > 1 ? 's' : ''}` : 'No active incidents'}</span>
@@ -166,6 +166,9 @@ export function IncidentPanel() {
             {showResolved ? 'Hide' : 'Recent'} ({resolved.length})
           </button>
         )}
+        <button className="btn small ghost incident-close" onClick={() => setUi((u) => ({ ...u, incidentsOpen: false }))} aria-label="Close incidents">
+          <Icon name="close" size={16} />
+        </button>
       </div>
       {open.map((inc) => (
         <IncidentCard key={inc.id} inc={inc} />

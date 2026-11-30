@@ -2,10 +2,9 @@
 export interface DesktopBridge {
   /** Full path of the autosave file, for display. */
   saveLocation: string;
-  readSave(): string | null;
+  readSave(fromBackup?: boolean): string | null;
   writeSave(json: string): boolean;
-  clearSave(): boolean;
-  openSaveFolder(): void;
+  openSaveFolder(): Promise<boolean>;
 }
 
 /** Set when running as the installed desktop app; null in the browser and in tests. */

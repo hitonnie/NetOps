@@ -2,6 +2,7 @@
 
 export const MIN_PER_DAY = 1440;
 const DAY_NAMES = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
+const MONTH_NAMES = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 
 export function dayIndex(t: number): number {
   return Math.floor(t / MIN_PER_DAY);
@@ -23,8 +24,8 @@ export function fmtClock(t: number, withSeconds = false): string {
   const m = minuteOfDay(t);
   const base = `${pad2(m / 60)}:${pad2(m % 60)}`;
   if (!withSeconds) return base;
-  const s = (t - Math.floor(t)) * 60;
-  return `${base}:${pad2(s)}`;
+  const seconds = Math.floor(m * 60 + 1e-8) % 60;
+  return `${base}:${pad2(seconds)}`;
 }
 
 export function dayName(t: number): string {
@@ -37,18 +38,20 @@ export function fmtDay(t: number): string {
 
 export function fmtDuration(min: number): string {
   if (min < 1) return '<1m';
-  const h = Math.floor(min / 60);
-  const m = Math.round(min % 60);
+  const minutes = Math.round(min);
+  const h = Math.floor(minutes / 60);
+  const m = minutes % 60;
   return h > 0 ? `${h}h ${pad2(m)}m` : `${m}m`;
+}
+
+export function campaignDate(t: number): Date {
+  return new Date(Date.UTC(2026, 9, 12 + dayIndex(t)));
 }
 
 /** IOS-style syslog timestamp, e.g. "Oct 16 08:31:22". */
 export function fmtSyslog(t: number): string {
-  const d = dayIndex(t);
-  const date = 12 + d; // the campaign starts on Mon Oct 12
-  const month = date > 31 ? 'Nov' : 'Oct';
-  const dd = date > 31 ? date - 31 : date;
-  return `${month} ${String(dd).padStart(2, ' ')} ${fmtClock(t, true)}`;
+  const date = campaignDate(t);
+  return `${MONTH_NAMES[date.getUTCMonth()]} ${String(date.getUTCDate()).padStart(2, ' ')} ${fmtClock(t, true)}`;
 }
 
 export function isWeekend(t: number): boolean {

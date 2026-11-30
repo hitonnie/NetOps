@@ -19,6 +19,9 @@ export function ConfirmButton({ onConfirm, children, confirmLabel, className = '
       title={title}
       autoFocus={autoFocus}
       aria-live="polite"
+      onKeyDown={(e) => {
+        if (e.repeat && (e.key === 'Enter' || e.key === ' ')) e.preventDefault();
+      }}
       onClick={() => {
         if (armed) {
           setArmed(false);

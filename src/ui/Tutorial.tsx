@@ -1,18 +1,22 @@
-import { useEffect } from 'react';
+import { useEffect, useState } from 'react';
 import { isUnsaved } from '../net/config';
+import { shortIf } from '../net/model';
 import type { Game } from '../sim/game';
 import { useGameTick, useUi } from './ctx';
 import { Icon } from './icons';
 
 interface Step {
   title: string;
-  body: string;
+  body: string | ((g: Game) => string);
   done?: (g: Game) => boolean;
   onEnter?: (g: Game) => void;
   button?: string;
 }
 
 const f = (g: Game, n: string) => !!g.s.tutorial.flags[n];
+const practicePc = (g: Game) => String(g.tutorialIncident?.data.dev ?? 'pc-eng-01');
+const practiceSwitch = (g: Game) => String(g.tutorialIncident?.data.sw ?? 'sw-eng');
+const practicePort = (g: Game) => shortIf(String(g.tutorialIncident?.data.port ?? 'GigabitEthernet1/0/1'));
 
 export const STEPS: Step[] = [
   {
@@ -40,44 +44,44 @@ export const STEPS: Step[] = [
   },
   {
     title: 'An incident comes in',
-    body: 'A user just reported a problem — it appears top right. Click the incident card to expand it and read the symptom.',
+    body: 'Open Incidents and read the training report. Resume the clock if the game is paused.',
     onEnter: (g) => g.flag('tutorial-incident'),
-    done: (g) => f(g, 'incident-viewed') && g.s.incidents.length > 0,
+    done: (g) => !!g.tutorialIncident && f(g, 'incident-viewed'),
   },
   {
     title: "Go to the user's PC",
-    body: "Alex Kim sits at desk ENG-01 in Engineering. Click 'Go to desk' on the incident card, or click Alex's PC in the office.",
-    done: (g) => f(g, 'opened-pc-eng-01'),
+    body: (g) => `Click 'Go to desk' on the incident card, or open ${g.dev(practicePc(g)).name} from the Network panel.`,
+    done: (g) => f(g, `opened-${practicePc(g)}`),
   },
   {
     title: 'Check the IP configuration',
-    body: "In Alex's PC window open the Terminal tab and run:  ipconfig",
+    body: 'Open the Terminal tab on the affected PC and run ipconfig.',
     done: (g) => f(g, 'cmd-ipconfig'),
   },
   {
     title: 'Follow the cable',
-    body: '"Media disconnected" means the PC has no link at all — a physical/layer-2 problem. The Overview tab\'s Cabling table shows where the desk is patched: SW-ENG port Gi1/0/1. Click the SW-ENG link (or the switch cabinet on the map).',
-    done: (g) => f(g, 'opened-sw-eng'),
+    body: (g) => `A disconnected adapter points to a link problem. Open the switch from the PC's Cabling table. Check port ${practicePort(g)} on ${g.dev(practiceSwitch(g)).name}.`,
+    done: (g) => f(g, `opened-${practiceSwitch(g)}`),
   },
   {
     title: 'Ask the switch',
-    body: 'Open SW-ENG\'s CLI tab and type:  enable  then  show ip interface brief   (abbreviations like "sh ip int br" work too; press ? for help).',
+    body: 'Open the switch CLI. Run enable, then show ip interface brief. Press ? for command help.',
     done: (g) => f(g, 'cmd-show-int'),
   },
   {
     title: 'Fix the root cause',
-    body: 'Gi1/0/1 is "administratively down" — someone shut it. Bring it up:\n  configure terminal\n  interface gi1/0/1\n  no shutdown\n  end',
+    body: (g) => `${practicePort(g)} is administratively down. Bring the port up.\n  configure terminal\n  interface ${practicePort(g)}\n  no shutdown\n  end`,
     done: (g) => f(g, 'incident-fixed'),
   },
   {
     title: 'Verify, then close',
-    body: "Good — the port is up. Confirm it from the user's side (e.g. ping 10.10.10.1 on Alex's PC), then press \"Verify & close\" on the incident card.",
+    body: 'Check the affected PC with ipconfig, then ping its default gateway. Press "Verify & close" on the incident card.',
     done: (g) => f(g, 'incident-verified'),
   },
   {
     title: 'Save your work',
-    body: 'Your change lives only in running-config. If SW-ENG reboots, it is lost. In the SW-ENG CLI type:  write memory   (or: copy running-config startup-config).',
-    done: (g) => !isUnsaved(g.dev('sw-eng')),
+    body: 'Your change lives in running-config. Run write memory in the switch CLI to keep the change after a reboot.',
+    done: (g) => !isUnsaved(g.dev(practiceSwitch(g))),
     button: 'Skip',
   },
   {
@@ -89,15 +93,17 @@ export const STEPS: Step[] = [
 
 export function Tutorial() {
   const { game } = useUi();
+  const [collapsed, setCollapsed] = useState(false);
   useGameTick(game);
   const t = game.s.tutorial;
-  const step = STEPS[t.step];
+  const index = t.step;
+  const step = STEPS[index];
   useEffect(() => {
     if (!t.active || t.done || !step) return;
     step.onEnter?.(game);
   }, [t.step, t.active, t.done, game, step]);
   useEffect(() => {
-    if (!t.active || t.done || !step?.done) return;
+    if (!t.active || t.done || t.step !== index || !step?.done) return;
     if (step.done(game)) {
       t.step++;
       game.touch();
@@ -119,25 +125,30 @@ export function Tutorial() {
   };
   return (
     <div className="coach" role="dialog" aria-live="polite" aria-label="Tutorial">
-      <div className="row">
+      <div className="row coach-head">
         <Icon name="help" size={20} style={{ color: 'var(--accent)' }} />
         <h3 className="grow">{step.title}</h3>
         <span className="progress">
           {t.step + 1}/{STEPS.length}
         </span>
-      </div>
-      <p style={{ whiteSpace: 'pre-wrap' }}>{step.body}</p>
-      <div className="row">
-        <button className="btn small ghost" onClick={finish}>
-          Skip tutorial
+        <button className="btn small ghost" onClick={() => setCollapsed((current) => !current)} aria-expanded={!collapsed} aria-controls="tutorial-step" aria-label={collapsed ? 'Expand tutorial' : 'Collapse tutorial'}>
+          <Icon name={collapsed ? 'chevronRight' : 'chevronDown'} size={16} />
         </button>
-        <span className="grow" />
-        {step.button && (
-          <button className="btn small primary" onClick={next}>
-            {step.button}
+      </div>
+      <div id="tutorial-step" hidden={collapsed}>
+        <p style={{ whiteSpace: 'pre-wrap' }}>{typeof step.body === 'function' ? step.body(game) : step.body}</p>
+        <div className="row wrap">
+          <button className="btn small ghost" onClick={finish}>
+            Skip tutorial
           </button>
-        )}
-        {!step.button && <span className="dim" style={{ fontSize: 14 }}>Do it to continue…</span>}
+          <span className="grow" />
+          {step.button && (
+            <button className="btn small primary" onClick={next}>
+              {step.button}
+            </button>
+          )}
+          {!step.button && <span className="dim" style={{ fontSize: 14 }}>Do it to continue…</span>}
+        </div>
       </div>
     </div>
   );

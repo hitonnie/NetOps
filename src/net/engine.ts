@@ -152,7 +152,7 @@ export interface ServiceCheck {
 }
 
 export interface RouteEntry {
-  code: 'C' | 'L' | 'S' | 'S*';
+  code: 'C' | 'L' | 'S' | 'S*' | 'O';
   net: string;
   mask: string;
   nextHop: string | null;
@@ -194,6 +194,18 @@ class UF {
 }
 
 const ROUTER_KINDS = new Set(['firewall', 'l3switch']);
+
+function channelCompatible(a: Iface, b: Iface): boolean {
+  if (!a.channel || !b.channel || !a.switchport || !b.switchport || a.mode !== b.mode) return false;
+  if (a.channel.mode === 'on' || b.channel.mode === 'on') return a.channel.mode === b.channel.mode;
+  return a.channel.mode === 'active' || b.channel.mode === 'active';
+}
+
+function sameMemberConfig(a: Iface, b: Iface): boolean {
+  return a.switchport === b.switchport && a.mode === b.mode && a.speed === b.speed && a.duplex === b.duplex && (a.mode === 'access'
+    ? a.accessVlan === b.accessVlan
+    : a.nativeVlan === b.nativeVlan && a.allowedVlans === b.allowedVlans);
+}
 
 export class NetEngine {
   net: NetState;
@@ -374,7 +386,7 @@ export class NetEngine {
     const ifUsable = (d: Device, i: Iface) => devUp.get(d.id) && !i.shutdown && !i.errDisabled && i.hwFault !== 'dead';
     for (const d of devs) {
       for (const i of d.ifaces) {
-        if (i.type === 'svi' || i.type === 'wlan') continue;
+        if (i.type === 'svi' || i.type === 'wlan' || i.name.includes('.')) continue;
         const o = base();
         const l = linkByIf.get(i.id);
         o.linkId = l?.id ?? null;
@@ -435,6 +447,37 @@ export class NetEngine {
       }
     }
 
+    const channels = new Map<string, string>();
+    const bundledLinks = new Set<string>();
+    const channelKey = (d: Device, i: Iface) => `${d.id}:${i.channel!.group}`;
+    for (const link of Object.values(net.links)) {
+      const da = net.devices[link.a.dev];
+      const db = net.devices[link.b.dev];
+      const a = da?.ifaces.find((i) => i.name === link.a.iface);
+      const b = db?.ifaces.find((i) => i.name === link.b.iface);
+      if (!a || !b || (!a.channel && !b.channel)) continue;
+      const oa = oper.get(a.id);
+      const ob = oper.get(b.id);
+      if (!oa?.up || !ob?.up) continue;
+      const anchorA = da.ifaces.find((i) => i.channel?.group === a.channel?.group && i.channel);
+      const anchorB = db.ifaces.find((i) => i.channel?.group === b.channel?.group && i.channel);
+      if (anchorA && anchorB && channelCompatible(a, b) && sameMemberConfig(a, anchorA) && sameMemberConfig(b, anchorB) && !oa.duplexMismatch && oa.speedMbps === ob.speedMbps) {
+        const ka = channelKey(da, a);
+        const kb = channelKey(db, b);
+        const group = channels.get(ka);
+        if (group === kb) {
+          bundledLinks.add(link.id);
+          continue;
+        }
+        if (!group && !channels.has(kb)) {
+          channels.set(ka, kb);
+          channels.set(kb, ka);
+          continue;
+        }
+      }
+      for (const o of [oa, ob]) Object.assign(o, { up: false, status: 'inactive', proto: 'down', reason: 'EtherChannel member suspended' });
+    }
+
     // 4. Layer-2 graph
     const uf = new UF();
     const nodeIndex = new Map<string, number>();
@@ -462,6 +505,26 @@ export class NetEngine {
       adj.get(b)!.push({ to: a, link, fromIf: bIf, toIf: aIf });
     };
     const switchVlansActive = new Map<string, Set<number>>();
+    const subinterfaces = new Map<string, Record<string, string>>();
+    for (const d of devs) {
+      for (const i of d.ifaces) {
+        if (!i.name.includes('.')) continue;
+        const parent = d.ifaces.find((p) => p.name === i.name.split('.')[0]);
+        const carrier = parent && oper.get(parent.id);
+        const o = base();
+        if (i.shutdown) {
+          o.status = 'disabled';
+          o.ipStatus = 'administratively down';
+          o.reason = 'administratively shut down';
+        } else if (parent && carrier?.up && i.dot1q) {
+          Object.assign(o, carrier);
+          const tags = subinterfaces.get(parent.id) ?? {};
+          tags[`t${i.dot1q}`] = `if:${i.id}`;
+          subinterfaces.set(parent.id, tags);
+        } else o.reason = !i.dot1q ? '802.1Q tag is not configured' : 'Parent interface is down';
+        oper.set(i.id, o);
+      }
+    }
     const attach = (d: Device, i: Iface): Record<string, string> => {
       const isSw = d.kind === 'switch' || d.kind === 'l3switch';
       if (isSw && i.switchport && i.type !== 'svi') {
@@ -481,7 +544,7 @@ export class NetEngine {
       }
       if (d.kind === 'ap') return { u: `ap:${d.id}` };
       if (d.rogue?.bridge) return { u: `br:${d.id}` };
-      return { u: `if:${i.id}` };
+      return { u: `if:${i.id}`, ...subinterfaces.get(i.id) };
     };
     // mark access ports with missing VLAN as inactive
     for (const d of devs) {
@@ -499,6 +562,7 @@ export class NetEngine {
     for (const d of devs) for (const i of d.ifaces) if (!(i.switchport && (d.kind === 'switch' || d.kind === 'l3switch')) || i.type === 'svi') node(`if:${i.id}`);
     const linksSorted = Object.values(net.links).sort((a, b) => Number(a.id.slice(1)) - Number(b.id.slice(1)));
     for (const l of linksSorted) {
+      if (bundledLinks.has(l.id)) continue;
       const da = net.devices[l.a.dev];
       const db = net.devices[l.b.dev];
       if (!da || !db) continue;
@@ -510,7 +574,7 @@ export class NetEngine {
       const B = attach(db, ib);
       for (const k of Object.keys(A)) {
         if (B[k]) {
-          addEdge(A[k], B[k], l.id, ia.id, ib.id);
+          addEdge(A[k], B[k], l.id, A[k].startsWith('if:') ? A[k].slice(3) : ia.id, B[k].startsWith('if:') ? B[k].slice(3) : ib.id);
           for (const [dd, nn] of [
             [da, A[k]],
             [db, B[k]],
@@ -910,6 +974,25 @@ export class NetEngine {
     return ROUTER_KINDS.has(d.kind) && (d.kind !== 'l3switch' || !!d.ios?.ipRouting);
   }
 
+  ospfNeighbors(d: Device): { router: Device; local: Iface; remote: L3If; area: number }[] {
+    if (!this.isRouter(d) || !d.ios?.ospf) return [];
+    const neighbors = [];
+    for (const local of d.ifaces) {
+      const segment = this.segOfIface(local.id);
+      if (segment === undefined || !local.ip || !local.mask || !this.oper(local).up || local.ospf?.process !== d.ios.ospf.process) continue;
+      for (const remote of this.membersOf(segment)) {
+        if (remote.dev === d.id || remote.mask !== local.mask || !sameSubnet(remote.ip, local.ip, local.mask)) continue;
+        const router = this.dev(remote.dev);
+        const process = router.ios?.ospf;
+        const config = this.iface(remote.dev, remote.iface)?.ospf;
+        if (this.isRouter(router) && process && process.routerId !== d.ios.ospf.routerId && config && config.process === process.process && config.area === local.ospf.area) {
+          neighbors.push({ router, local, remote, area: config.area });
+        }
+      }
+    }
+    return neighbors;
+  }
+
   routeTable(d: Device): RouteEntry[] {
     void this.c;
     const hit = this.rtCache.get(d.id);
@@ -931,14 +1014,20 @@ export class NetEngine {
       for (const r of d.ios.routes) {
         let iface: string | null = r.iface;
         if (r.nextHop) {
-          const conn = out.find((c) => c.code === 'C' && inNetwork(r.nextHop!, c.net, c.mask));
+          const conn = out.find((c) => c.code === 'C' && (!iface || c.iface === iface) && inNetwork(r.nextHop!, c.net, c.mask));
           if (!conn) continue; // next hop not resolvable → not installed
           iface = iface ?? conn.iface;
         } else if (iface) {
           const ii = d.ifaces.find((x) => x.name === iface);
           if (!ii || !this.oper(ii).up) continue;
         }
-        out.push({ code: r.net === '0.0.0.0' && r.mask === '0.0.0.0' ? 'S*' : 'S', net: r.net, mask: r.mask, nextHop: r.nextHop, iface, ad: r.ad });
+        if (iface) out.push({ code: r.net === '0.0.0.0' && r.mask === '0.0.0.0' ? 'S*' : 'S', net: r.net, mask: r.mask, nextHop: r.nextHop, iface, ad: r.ad });
+      }
+    }
+    for (const { router, local, remote, area } of this.ospfNeighbors(d)) {
+      for (const i of router.ifaces) {
+        if (i.name === remote.iface || !i.ip || !i.mask || !this.oper(i).up || i.ospf?.process !== router.ios!.ospf!.process || i.ospf.area !== area) continue;
+        out.push({ code: 'O', net: networkOf(i.ip, i.mask), mask: i.mask, nextHop: remote.ip, iface: local.name, ad: 110 });
       }
     }
     if (d.kind === 'isp') {
@@ -966,7 +1055,8 @@ export class NetEngine {
     if (this.isRouter(d)) {
       const r = this.lpm(d, dst);
       if (!r || !r.iface) return { fail: 'no-route', detail: `${d.name} has no route to ${dst}` };
-      const iface = d.ifaces.find((i) => i.name === r.iface)!;
+      const iface = d.ifaces.find((i) => i.name === r.iface);
+      if (!iface) return { fail: 'no-route', detail: `${d.name} has no usable interface for ${dst}` };
       const nextHop = r.code === 'C' ? dst : (r.nextHop ?? dst);
       return { iface, nextHop };
     }

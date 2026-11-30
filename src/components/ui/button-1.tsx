@@ -106,12 +106,12 @@ export const Button = ({
         ? <Spinner size={size === "large" ? 24 : 16} />
         : prefix
       }
-      <span className={clsx(
+      {children && <span className={clsx(
         "relative overflow-hidden whitespace-nowrap overflow-ellipsis font-sans",
         size !== "tiny" && variant !== "unstyled" && "px-1.5"
       )}>
         {children}
-      </span>
+      </span>}
       {!loading && suffix}
     </button>
   );

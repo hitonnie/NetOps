@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { BRANCH } from '../net/branch';
 import type { Device } from '../net/model';
 import { SUBNETS } from '../net/topology';
 import { useUi } from './ctx';
@@ -110,7 +111,18 @@ function Topology() {
       pos.set(d.id, { x: x0 + (col + 0.5) * ((zone - 16) / COLS), y: top + row * 36 });
     });
   });
-  const height = top + Math.max(...access.map((s) => Math.ceil((children.get(s)?.length ?? 0) / COLS))) * 36 + 10;
+  const officeHeight = top + Math.max(...access.map((s) => Math.ceil((children.get(s)?.length ?? 0) / COLS))) * 36 + 10;
+  const hasBranch = !!net.devices[BRANCH.router];
+  if (hasBranch) {
+    pos.set(BRANCH.router, { x: 240, y: officeHeight + 62 });
+    pos.set(BRANCH.remote, { x: 440, y: officeHeight + 62 });
+    pos.set(BRANCH.remotePc, { x: 550, y: officeHeight + 62 });
+    pos.set(BRANCH.distribution, { x: 240, y: officeHeight + 114 });
+    pos.set(BRANCH.access, { x: 440, y: officeHeight + 114 });
+    pos.set(BRANCH.admin, { x: 390, y: officeHeight + 168 });
+    pos.set(BRANCH.support, { x: 490, y: officeHeight + 168 });
+  }
+  const height = officeHeight + (hasBranch ? 207 : 0);
   const linkColor = (lId: string) => {
     const l = net.links[lId];
     const ia = net.devices[l.a.dev]?.ifaces.find((i) => i.name === l.a.iface);
@@ -132,11 +144,13 @@ function Topology() {
           INTERNET
         </text>
         <line x1={W / 2} y1={18} x2={pos.get('isp-gw')!.x} y2={pos.get('isp-gw')!.y - 12} stroke={net.ispOutage ? '#d64545' : '#3d8de4'} strokeWidth={2} strokeDasharray={net.ispOutage ? '4 4' : undefined} />
+        {hasBranch && <text x={W / 2} y={officeHeight + 26} fill="#a1a1aa" fontSize="11" fontWeight="800" textAnchor="middle">BRANCH COMMISSIONING LAB</text>}
         {Object.values(net.links).map((l) => {
           const a = pos.get(l.a.dev);
           const b = pos.get(l.b.dev);
           if (!a || !b) return null;
-          return <line key={l.id} x1={a.x} y1={a.y} x2={b.x} y2={b.y} stroke={linkColor(l.id)} strokeWidth={l.medium === 'fiber' ? 2.5 : 1.2} strokeDasharray={l.status !== 'ok' ? '4 3' : undefined} opacity={0.85} />;
+          const offset = l.a.dev === BRANCH.distribution && l.b.dev === BRANCH.access ? (l.a.iface === BRANCH.member[0] ? -4 : 4) : 0;
+          return <line key={l.id} x1={a.x} y1={a.y + offset} x2={b.x} y2={b.y + offset} stroke={linkColor(l.id)} strokeWidth={l.medium === 'fiber' ? 2.5 : 1.2} strokeDasharray={l.status !== 'ok' ? '4 3' : undefined} opacity={0.85} />;
         })}
         {[...pos.entries()].map(([id, p]) => {
           const d = net.devices[id];

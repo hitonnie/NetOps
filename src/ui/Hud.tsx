@@ -6,14 +6,15 @@ import type { Toast } from '../sim/game';
 import { NOC_VIEW } from '../world/layout';
 import { type DrawerId, useGameTick, useUi } from './ctx';
 import { Icon } from './icons';
-import { fitCenter, fitZoom } from './OfficeView';
+import { clampCam } from './OfficeView';
 
 export function Dock() {
-  const { game, ui, setDrawer } = useUi();
+  const { game, ui, setDrawer, setUi } = useUi();
   useGameTick(game);
   const s = game.s;
   const unreadMail = s.inbox.filter((m) => !m.read && !m.archived && m.kind !== 'noise').length;
-  const openTasks = game.openIncidents().length + s.tasks.filter((t) => !t.done && !t.failed && t.kind !== 'note').length;
+  const activeIncidents = game.openIncidents().length;
+  const openTasks = activeIncidents + s.tasks.filter((t) => !t.done && !t.failed && t.kind !== 'note').length;
   const unreadMgr = s.manager.filter((m) => !m.read).length;
   const items: { id: DrawerId; label: string; icon: string; key: string; badge?: number }[] = [
     { id: 'inbox', label: 'Inbox', icon: 'mail', key: 'I', badge: unreadMail },
@@ -27,7 +28,7 @@ export function Dock() {
   return (
     <nav className="dock" aria-label="Main panels">
       {items.map((it) => (
-        <button key={it.id} className={`dock-btn ${ui.drawer === it.id ? 'active' : ''}`} onClick={() => setDrawer(ui.drawer === it.id ? null : it.id)} aria-pressed={ui.drawer === it.id} title={`${it.label} (${it.key})`}>
+        <button key={it.id} className={`dock-btn ${ui.drawer === it.id ? 'active' : ''}`} onClick={() => setDrawer(ui.drawer === it.id ? null : it.id)} aria-label={it.label} aria-pressed={ui.drawer === it.id} title={`${it.label} (${it.key})`}>
           <Icon name={it.icon} size={26} />
           <span className="lbl">{it.label}</span>
           <kbd>{it.key}</kbd>
@@ -38,59 +39,66 @@ export function Dock() {
           ) : null}
         </button>
       ))}
+      <button
+        className={`dock-btn incident-toggle ${ui.incidentsOpen ? 'active' : ''}`}
+        onClick={() => setUi((u) => ({ ...u, incidentsOpen: !u.incidentsOpen, drawer: null }))}
+        aria-label={`Incidents (${activeIncidents} active)`}
+        aria-expanded={ui.incidentsOpen}
+        aria-controls="incidents"
+        title="Incidents"
+      >
+        <Icon name="warning" size={22} />
+        {activeIncidents > 0 && <span className="badge">{activeIncidents}</span>}
+      </button>
     </nav>
   );
 }
 
 export function MapControls() {
-  const { game, ui, setUi, cameraRef, flyTo } = useUi();
+  const { game, ui, setUi, cameraRef, flyTo, fitOffice } = useUi();
   useGameTick(game);
+  const cableLabel = `Cables: ${ui.cables === 'auto' ? 'Auto' : ui.cables === 'all' ? 'All' : 'Off'}`;
   const zoom = (f: number) => {
-    cameraRef.current.zoom = Math.max(0.5, Math.min(4, cameraRef.current.zoom * f));
+    const cam = cameraRef.current;
+    cam.zoom *= f;
+    clampCam(cam);
     game.flag('zoomed');
   };
   return (
     <div className="mapctl" role="toolbar" aria-label="Map controls">
       <span title="Zoom in (+)">
-        <MapButton aria-label="Zoom in" shape="square" size="medium" svgOnly type="secondary" onClick={() => zoom(1.25)}>
-          <Icon name="zoomIn" size={20} />
-        </MapButton>
+        <MapButton aria-label="Zoom in" shape="square" size="medium" svgOnly type="secondary" prefix={<Icon name="zoomIn" size={20} />} onClick={() => zoom(1.25)} />
       </span>
       <span title="Zoom out (−)">
-        <MapButton aria-label="Zoom out" shape="square" size="medium" svgOnly type="secondary" onClick={() => zoom(0.8)}>
-          <Icon name="zoomOut" size={20} />
-        </MapButton>
+        <MapButton aria-label="Zoom out" shape="square" size="medium" svgOnly type="secondary" prefix={<Icon name="zoomOut" size={20} />} onClick={() => zoom(0.8)} />
       </span>
       <span title="Fit office (0)">
         <MapButton
           type="secondary"
+          aria-label="Fit office"
           prefix={<Icon name="target" size={18} />}
-          onClick={() => {
-            const z = fitZoom(window.innerWidth, window.innerHeight - 60);
-            const c = fitCenter(z);
-            flyTo(c.x, c.y, z);
-          }}
+          onClick={fitOffice}
         >
           Fit
         </MapButton>
       </span>
       <span title="Jump to the NOC and server room">
-        <MapButton type="secondary" prefix={<Icon name="server" size={18} />} onClick={() => flyTo(NOC_VIEW.x, NOC_VIEW.y, 1.8)}>
+        <MapButton type="secondary" aria-label="Jump to NOC" prefix={<Icon name="server" size={18} />} onClick={() => flyTo(NOC_VIEW.x, NOC_VIEW.y, 1.8)}>
           NOC
         </MapButton>
       </span>
-      <span title="Cable view (C): Auto shows uplinks + the selected device's cables">
-        <MapButton type="secondary" prefix={<Icon name="cable" size={18} />} onClick={() => setUi((u) => ({ ...u, cables: u.cables === 'auto' ? 'all' : u.cables === 'all' ? 'off' : 'auto' }))}>
-          Cables: {ui.cables === 'auto' ? 'Auto' : ui.cables === 'all' ? 'All' : 'Off'}
+      <span title={`${cableLabel} (C): Auto shows uplinks + the selected device's cables`}>
+        <MapButton type="secondary" aria-label={cableLabel} prefix={<Icon name="cable" size={18} />} onClick={() => setUi((u) => ({ ...u, cables: u.cables === 'auto' ? 'all' : u.cables === 'all' ? 'off' : 'auto' }))}>
+          {cableLabel}
         </MapButton>
       </span>
       <span title="Wi-Fi coverage and channels">
-        <MapButton type={ui.overlay === 'wifi' ? 'primary' : 'secondary'} aria-pressed={ui.overlay === 'wifi'} prefix={<Icon name="wifi" size={18} />} onClick={() => setUi((u) => ({ ...u, overlay: u.overlay === 'wifi' ? 'none' : 'wifi' }))}>
+        <MapButton type={ui.overlay === 'wifi' ? 'primary' : 'secondary'} aria-label="Wi-Fi coverage" aria-pressed={ui.overlay === 'wifi'} prefix={<Icon name="wifi" size={18} />} onClick={() => setUi((u) => ({ ...u, overlay: u.overlay === 'wifi' ? 'none' : 'wifi' }))}>
           Wi-Fi
         </MapButton>
       </span>
       <span title={game.hasUpgrade('nms') ? 'Device health & uplink utilisation (NMS)' : 'Requires the Network monitoring suite (Shop)'}>
-        <MapButton type={ui.overlay === 'health' ? 'primary' : 'secondary'} disabled={!game.hasUpgrade('nms')} aria-pressed={ui.overlay === 'health'} prefix={<Icon name="layers" size={18} />} onClick={() => setUi((u) => ({ ...u, overlay: u.overlay === 'health' ? 'none' : 'health' }))}>
+        <MapButton type={ui.overlay === 'health' ? 'primary' : 'secondary'} disabled={!game.hasUpgrade('nms')} aria-label="Device health" aria-pressed={ui.overlay === 'health'} prefix={<Icon name="layers" size={18} />} onClick={() => setUi((u) => ({ ...u, overlay: u.overlay === 'health' ? 'none' : 'health' }))}>
           Health
         </MapButton>
       </span>
@@ -99,7 +107,7 @@ export function MapControls() {
 }
 
 export function Toasts() {
-  const { game, setUi, setDrawer } = useUi();
+  const { game, showIncident, setDrawer } = useUi();
   const [list, setList] = useState<Toast[]>([]);
   useEffect(() => {
     return game.onEvent((e) => {
@@ -119,7 +127,7 @@ export function Toasts() {
             setList((l) => l.filter((x) => x.id !== t.id));
             if (t.kind === 'email') setDrawer('inbox');
             else if (t.kind === 'manager') setDrawer('manager');
-            else if (t.incidentId) setUi((u) => ({ ...u, expandedIncident: t.incidentId! }));
+            else if (t.incidentId) showIncident(t.incidentId);
           }}
         >
           <Icon name={t.kind === 'security' ? 'shield' : t.kind === 'email' ? 'mail' : t.kind === 'manager' ? 'briefcase' : t.kind === 'good' ? 'check' : 'warning'} size={18} />
@@ -144,7 +152,7 @@ export function EmployeeCard() {
   const dev = game.deviceOf(r.id);
   const mood = e.frustration > 60 ? 'Frustrated' : e.frustration > 30 ? 'Annoyed' : 'Content';
   return (
-    <aside className="popover" style={{ left: 106, bottom: 70 }} aria-label={`${r.name} details`}>
+    <aside className="popover employee-card" aria-label={`${r.name} details`}>
       <div className="row">
         <Icon name="user" style={{ color: 'var(--accent-2)' }} />
         <b className="grow">{r.name}</b>
@@ -238,7 +246,10 @@ export function DayModal() {
           <h2>You've been let go</h2>
           <p className="muted">Dana lost confidence after too many outages. Final score: {s.score.toLocaleString()} · {s.stats.resolved} incidents resolved.</p>
           <div className="row">
-            <button className="btn" onClick={() => setUi((u) => ({ ...u, daySummary: -2 }))}>
+            <button className="btn" onClick={() => {
+              game.continueInSandbox();
+              setUi((u) => ({ ...u, daySummary: null }));
+            }}>
               Keep playing (sandbox)
             </button>
             <span className="grow" />
