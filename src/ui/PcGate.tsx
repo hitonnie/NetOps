@@ -4,7 +4,7 @@ import { gameIconUrl } from './icons';
 const POINTER_QUERIES = ['(any-pointer: coarse)', '(any-pointer: fine)'] as const;
 const touchOnly = () => !!window.matchMedia?.(POINTER_QUERIES[0]).matches && !window.matchMedia?.(POINTER_QUERIES[1]).matches;
 
-/** NetOps uses a mouse and keyboard. */
+/** Packet Patrol uses a mouse and keyboard. */
 export function PcGate({ children }: { children: ReactNode }) {
   const [touch, setTouch] = useState(touchOnly);
   useEffect(() => {
@@ -21,7 +21,7 @@ export function PcGate({ children }: { children: ReactNode }) {
       <div className="pc-gate" role="alert">
         <div className="modal">
           <img src={gameIconUrl()} alt="" width={64} height={64} style={{ imageRendering: 'pixelated' }} />
-          <h2>NetOps is a PC game</h2>
+          <h2>Packet Patrol is a PC game</h2>
           <p>It's built for a desktop or laptop with a mouse and keyboard — touch screens aren't supported. Open this page on your computer to play.</p>
         </div>
       </div>

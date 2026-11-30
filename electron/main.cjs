@@ -1,5 +1,5 @@
 /**
- * NetOps desktop shell (Electron).
+ * Packet Patrol desktop shell (Electron).
  *
  * Serves the same production build the browser version uses (dist/) from a
  * private app://netops origin inside a locked-down window: no Node access in
@@ -31,6 +31,11 @@ const CSP = [
 ].join('; ');
 
 protocol.registerSchemesAsPrivileged([{ scheme: 'app', privileges: { standard: true, secure: true, supportFetchAPI: true } }]);
+
+// Keep the existing profile and saves when upgrading from NetOps.
+const profileDirectory = path.join(app.getPath('appData'), 'NetOps');
+fs.mkdirSync(profileDirectory, { recursive: true });
+app.setPath('userData', profileDirectory);
 
 if (!app.requestSingleInstanceLock()) app.quit();
 app.setAppUserModelId('com.hitonnie.netops');
@@ -107,7 +112,7 @@ function createWindow() {
     minHeight: 360,
     show: false,
     backgroundColor: '#0b0b0e',
-    title: 'NetOps: Office Network Engineer',
+    title: 'Packet Patrol: Office Network Engineer',
     icon: path.join(__dirname, 'icon.png'),
     autoHideMenuBar: true,
     webPreferences: {

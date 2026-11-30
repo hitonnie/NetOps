@@ -1,4 +1,4 @@
-# NetOps: Office Network Engineer
+# Packet Patrol
 
 A NOC / CCNA troubleshooting simulation game. Watch a software company's office from above, take incident reports, investigate with Cisco IOS-style, Windows and Linux commands, fix the root cause, and verify.
 
@@ -20,13 +20,13 @@ npm run build    # type-check + production build into dist/
 ## Desktop app (Windows)
 ```
 npm run desktop   # build, then open the game in its own window (Electron)
-npm run dist:win  # build the installer: release/NetOps-Setup-<version>.exe
+npm run dist:win  # build the installer: release/Packet-Patrol-Setup-<version>.exe
 npm run icons     # regenerate build/icon.ico + electron/icon.png from the logo
 ```
 The installer asks where to install, then adds Start-menu and desktop shortcuts. It installs per user, so it doesn't need admin rights.
 The desktop app runs the same `dist/` build as the web version, served from a private `app://` origin with no Node access in the page. **F11** toggles full screen.
 
-The Windows app autosaves to `%APPDATA%\NetOps\saves\autosave.json` every 20 seconds and when you close the window. The app keeps the previous save as `autosave.backup.json`. Settings → Save shows the path and offers an Open save folder button.
+To keep saves from earlier versions, the Windows app autosaves to `%APPDATA%\NetOps\saves\autosave.json` every 20 seconds and when you close the window. The app keeps the previous save as `autosave.backup.json`. Settings → Save shows the path and offers an Open save folder button.
 
 **Unsigned builds:** the installer isn't code-signed. SmartScreen may show "Windows protected your PC" (click **More info → Run anyway**). If **Smart App Control** is on (Windows 11), it blocks unsigned apps completely, and the only fix is a code-signing certificate, e.g. Azure Trusted Signing via electron-builder's `win.azureSignOptions`. To test the desktop shell without packaging, run `npx electron .`.
 

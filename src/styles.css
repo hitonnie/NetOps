@@ -1,4 +1,4 @@
-/* NetOps — dark 8-bit retro interface over the cartoon office map.
+/* Packet Patrol — dark 8-bit retro interface over the cartoon office map.
  * Pixel font (Press Start 2P) for titles, buttons, labels and numbers; Nunito for reading text.
  * Panels use a notched "pixel" border drawn with box-shadows: set --pb (colour) and --pw (pixel size). */
 :root {

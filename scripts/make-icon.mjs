@@ -1,4 +1,4 @@
-// Renders the NetOps logo — a 16×16 pixel-art computer — to every icon the game uses:
+// Renders the Packet Patrol logo — a 16×16 pixel-art computer — to every icon the game uses:
 //   public/favicon.svg — browser tab icon + start-screen logo
 //   build/icon.ico     — Windows exe + installer icon (16–256 px, PNG-compressed)
 //   electron/icon.png  — desktop window / taskbar icon

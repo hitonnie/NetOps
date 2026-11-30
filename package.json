@@ -1,10 +1,10 @@
 {
-  "name": "netops-sim",
-  "productName": "NetOps",
+  "name": "packet-patrol",
+  "productName": "Packet Patrol",
   "private": true,
-  "version": "1.0.0",
+  "version": "1.0.3",
   "type": "module",
-  "description": "NetOps: Office Network Engineer — a NOC / CCNA troubleshooting simulation game",
+  "description": "Packet Patrol: Office Network Engineer — a NOC / CCNA troubleshooting simulation game",
   "author": "Tonny (https://github.com/hitonnie)",
   "main": "electron/main.cjs",
   "scripts": {
@@ -42,7 +42,7 @@
   },
   "build": {
     "appId": "com.hitonnie.netops",
-    "productName": "NetOps",
+    "productName": "Packet Patrol",
     "copyright": "Copyright © 2026 Tonny (https://github.com/hitonnie)",
     "directories": {
       "output": "release",
@@ -65,7 +65,7 @@
         }
       ],
       "icon": "build/icon.ico",
-      "executableName": "NetOps"
+      "executableName": "PacketPatrol"
     },
     "nsis": {
       "license": "build/license.txt",
@@ -74,9 +74,9 @@
       "allowToChangeInstallationDirectory": true,
       "createDesktopShortcut": "always",
       "createStartMenuShortcut": true,
-      "shortcutName": "NetOps",
-      "uninstallDisplayName": "NetOps: Office Network Engineer",
-      "artifactName": "NetOps-Setup-${version}.exe"
+      "shortcutName": "Packet Patrol",
+      "uninstallDisplayName": "Packet Patrol",
+      "artifactName": "Packet-Patrol-Setup-${version}.exe"
     }
   }
 }

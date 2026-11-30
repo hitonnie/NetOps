@@ -76,7 +76,7 @@ export function StartScreen({ onStart }: { onStart: (g: Game) => void }) {
       if (showPractice) setPracticeId('');
       setShowPractice(!showPractice);
     }, hint: 'Choose a CCNA incident to open at the start of your next game' },
-    ...(desktop ? [{ id: 'quit', label: 'QUIT', variant: 'outline' as const, action: () => window.close(), hint: 'Close NetOps (your game is saved)' }] : []),
+    ...(desktop ? [{ id: 'quit', label: 'QUIT', variant: 'outline' as const, action: () => window.close(), hint: 'Close Packet Patrol (your game is saved)' }] : []),
   ];
 
   return (
@@ -91,7 +91,7 @@ export function StartScreen({ onStart }: { onStart: (g: Game) => void }) {
               IT DEPARTMENT
             </span>
           </div>
-          <h1 className="retro m-0 text-[clamp(1.5rem,7vw,3rem)] leading-tight text-xp [text-shadow:5px_5px_0_#000]">NETOPS</h1>
+          <h1 className="retro m-0 text-[clamp(1.5rem,7vw,3rem)] leading-tight text-xp [text-shadow:5px_5px_0_#000]">PACKET PATROL</h1>
           <div className="retro mt-4 text-sm leading-relaxed text-primary [text-shadow:3px_3px_0_#000]">OFFICE NETWORK ENGINEER</div>
           <p className="mt-6 text-[17px] leading-relaxed text-muted-foreground">
             Run the network of a busy software company. Watch the office from above, take incident reports, investigate with real Cisco-style and Windows/Linux commands, fix the root cause — and keep everyone productive.

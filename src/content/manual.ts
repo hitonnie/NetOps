@@ -19,7 +19,7 @@ export const MANUAL: Article[] = [
     body: `You are the only network engineer at Brightloop Software. Incidents appear at the **top right**. Your job: diagnose, fix the root cause, then **verify** and close.
 
 ## Moving around
-- NetOps is a PC game: play with a mouse and keyboard.
+- Packet Patrol uses a mouse and keyboard.
 - Drag the office with the mouse to pan; mouse wheel to zoom.
 - Keyboard: \`W A S D\` or arrow keys pan, \`+\` / \`-\` zoom, \`0\` fits the office.
 - Click a device to open its inspection window. Click a person to see what they're doing.
