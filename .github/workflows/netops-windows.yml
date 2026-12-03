@@ -1,0 +1,159 @@
+name: Package the Windows installer
+
+on:
+  push:
+    branches: [packet-patrol-source]
+    paths: [.github/workflows/netops-windows.yml]
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: windows-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: a99fbeec7ebd3d2d990712c2de6705254749a34a
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm test
+      - run: npm run dist:win -- --publish never
+        env:
+          CSC_IDENTITY_AUTO_DISCOVERY: "false"
+      - name: Verify Windows shortcuts
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $installer = (Resolve-Path -LiteralPath 'release/Packet-Patrol-Setup-1.0.4.exe').Path
+          $location = Join-Path $env:RUNNER_TEMP 'PacketPatrolShortcutTest'
+          $desktop = Join-Path ([Environment]::GetFolderPath('DesktopDirectory')) 'Packet Patrol.lnk'
+          $startMenu = Join-Path ([Environment]::GetFolderPath('Programs')) 'Packet Patrol.lnk'
+          $game = Join-Path $location 'PacketPatrol.exe'
+          $shell = New-Object -ComObject WScript.Shell
+
+          function Install-PacketPatrol([string] $setup = $installer) {
+            $arguments = "/S /currentuser /D=$location"
+            $process = Start-Process -FilePath $setup -ArgumentList $arguments -Wait -PassThru -WindowStyle Hidden
+            if ($process.ExitCode -ne 0) {
+              throw "Installer returned $($process.ExitCode)."
+            }
+          }
+
+          function Test-PacketPatrolShortcut([string] $shortcut) {
+            if (!(Test-Path -LiteralPath $shortcut -PathType Leaf)) {
+              throw "Missing shortcut: $shortcut"
+            }
+            $target = $shell.CreateShortcut($shortcut).TargetPath
+            if ($target -ne $game -or !(Test-Path -LiteralPath $target -PathType Leaf)) {
+              throw "Invalid shortcut target: $target"
+            }
+            Write-Host "Verified $shortcut"
+          }
+
+          Install-PacketPatrol
+          Test-PacketPatrolShortcut $desktop
+          Test-PacketPatrolShortcut $startMenu
+          Remove-Item -LiteralPath $desktop
+          Install-PacketPatrol
+          Test-PacketPatrolShortcut $desktop
+          Test-PacketPatrolShortcut $startMenu
+      - name: Create installer checksum
+        shell: pwsh
+        run: |
+          $file = 'release/Packet-Patrol-Setup-1.0.4.exe'
+          $hash = (Get-FileHash -Algorithm SHA256 -LiteralPath $file).Hash.ToLowerInvariant()
+          Set-Content -LiteralPath release/SHA256SUMS.txt -Value "$hash  Packet-Patrol-Setup-1.0.4.exe" -Encoding ascii
+      - uses: actions/upload-artifact@v4
+        with:
+          name: packet-patrol-windows-installer
+          if-no-files-found: error
+          path: |
+            release/Packet-Patrol-Setup-1.0.4.exe
+            release/SHA256SUMS.txt
+  browser:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: a99fbeec7ebd3d2d990712c2de6705254749a34a
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm run build:browser
+      - name: Check room signs with Chromium
+        run: |
+          npm install --prefix "$RUNNER_TEMP/room-sign-tools" --no-save --ignore-scripts playwright@1.56.1
+          "$RUNNER_TEMP/room-sign-tools/node_modules/.bin/playwright" install chromium
+          node <<'NODE'
+          const { chromium } = require(process.env.RUNNER_TEMP + '/room-sign-tools/node_modules/playwright');
+          const { build } = require('esbuild');
+          const { pathToFileURL } = require('node:url');
+          const { resolve } = require('node:path');
+
+          (async () => {
+            const helper = await build({
+              stdin: { contents: "export * from './src/render/roomSigns'; export { ROOMS, FURNITURE, T } from './src/world/layout';", resolveDir: process.cwd() },
+              globalName: 'qa', format: 'iife', bundle: true, write: false,
+            });
+            const browser = await chromium.launch();
+            try {
+              const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+              await page.goto(pathToFileURL(resolve('website/dist/play/index.html')).href);
+              await page.addScriptTag({ content: helper.outputFiles[0].text });
+              const count = await page.evaluate(async () => {
+                await document.fonts.load('800 14px Nunito');
+                const ctx = document.createElement('canvas').getContext('2d');
+                const { ROOMS, FURNITURE, T, layoutRoomSigns, overlaps } = window.qa;
+                for (const zoom of [0.45, 0.6, 0.9, 1, 2.7, 4]) {
+                  const signs = layoutRoomSigns(ctx, Math.max(11, 13 / Math.max(0.9, zoom)));
+                  if (signs.length !== ROOMS.length) throw Error('Missing room sign at ' + zoom);
+                  for (const [index, {text, font, bounds}] of signs.entries()) {
+                    const room = ROOMS[index];
+                    ctx.font = font;
+                    const ink = ctx.measureText(text);
+                    if (text !== room.name.toUpperCase() || bounds.x <= room.x * T || bounds.y <= room.y * T ||
+                        bounds.x + bounds.w >= (room.x + room.w) * T || bounds.y + bounds.h >= (room.y + room.h) * T ||
+                        Math.max(ink.actualBoundingBoxLeft, ink.actualBoundingBoxRight) > bounds.w / 2 ||
+                        FURNITURE.some(f => overlaps(bounds, {x: f.x*T, y: f.y*T, w: f.w*T, h: f.h*T})) ||
+                        signs.slice(index + 1).some(other => overlaps(bounds, other.bounds))) {
+                      throw Error(text + ' does not fit at ' + zoom);
+                    }
+                  }
+                }
+                return ROOMS.length;
+              });
+              await page.getByRole('menuitem', {name:'Tutorial: on'}).click();
+              await page.getByRole('menuitem', {name:'New game'}).click();
+              await page.locator('canvas.office-canvas').waitFor({state:'visible'});
+              console.log('Verified ' + count + ' room signs at six zoom levels.');
+            } finally {
+              await browser.close();
+            }
+          })().catch(error => { console.error(error); process.exitCode = 1; });
+          NODE
+  release:
+    needs: [build, browser]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: packet-patrol-windows-installer
+      - name: Publish installer
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          sha256sum -c SHA256SUMS.txt
+          gh release create v1.0.4 Packet-Patrol-Setup-1.0.4.exe SHA256SUMS.txt --repo hitonnie/PacketPatrol --target a99fbeec7ebd3d2d990712c2de6705254749a34a --title "Packet Patrol 1.0.4" --notes "Department signs now fit inside their rooms and stay clear of furniture, device labels, and player labels."
