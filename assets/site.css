@@ -190,7 +190,7 @@ body:has(.lightbox[open]) { overflow: hidden; }
   .about-grid, .download-panel, .help-grid, .policy-grid { grid-template-columns: 1fr; }
   .download-panel { gap: 1.75rem; }
   .gallery-grid { grid-template-columns: 1fr; }
-  .gallery-thumbs { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+  .gallery-thumbs { grid-template-columns: repeat(auto-fit, minmax(7rem, 1fr)); }
 }
 
 @media (max-width: 33rem) {
