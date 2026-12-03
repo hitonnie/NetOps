@@ -5,6 +5,7 @@ import type { Game } from '../sim/game';
 import type { EmployeeState } from '../sim/types';
 import { ALWAYS_LIT, BH, buildWalls, BW, DESKS, doorOpenings, ENTRANCE, FURNITURE, type Furn, NOC_SCREEN, RESTROOM, ROOMS, SEATS, SPARE_WALL_PORTS, T, type WallSeg } from '../world/layout';
 import { cachedRoute } from './cables';
+import { type Bounds, layoutRoomSigns, overlaps, ROOM_SIGN_PAD_X } from './roomSigns';
 import { drawBubble, drawPerson, drawWarning, led, LED, roundRect, shade } from './sprites';
 import { DRIVEWAY, LOT, ROADS, Traffic } from './traffic';
 
@@ -96,11 +97,13 @@ export class OfficeRenderer {
   private deskByDev = new Map<string, (typeof DESKS)[number]>();
   private traffic = new Traffic();
   private lastSec = -1;
+  private roomSigns: { size: number; signs: ReturnType<typeof layoutRoomSigns> } | undefined;
 
   constructor() {
     if (typeof document !== 'undefined' && document.fonts?.status !== 'loaded') {
       document.fonts.ready.then(() => {
         this.staticCanvas = null;
+        this.roomSigns = undefined;
       });
     }
   }
@@ -716,9 +719,9 @@ export class OfficeRenderer {
     if (view.overlay === 'health' && game.hasUpgrade('nms')) this.drawHealth(ctx, game);
     this.drawNight(ctx, game);
     this.traffic.drawNightLights(ctx, 1 - daylight(s.t));
-    this.drawRoomLabels(ctx, cam);
-    if (view.labels) this.drawDeviceLabels(ctx, game, cam, view);
-    this.drawPeopleLabels(ctx, game, cam, view);
+    const roomSigns = this.drawRoomLabels(ctx, cam);
+    if (view.labels) this.drawDeviceLabels(ctx, game, cam, view, roomSigns);
+    this.drawPeopleLabels(ctx, game, cam, view, roomSigns);
     ctx.restore();
   }
 
@@ -1309,27 +1312,28 @@ export class OfficeRenderer {
     }
   }
 
-  private drawRoomLabels(ctx: CanvasRenderingContext2D, cam: Camera): void {
-    if (cam.zoom < 0.45) return;
+  private drawRoomLabels(ctx: CanvasRenderingContext2D, cam: Camera): Bounds[] {
+    if (cam.zoom < 0.45) return [];
     ctx.save();
     const size = Math.max(11, 13 / Math.max(0.9, cam.zoom));
-    ctx.font = `800 ${size}px Nunito, system-ui, sans-serif`;
-    ctx.textAlign = 'left';
-    for (const r of ROOMS) {
-      const x = r.x * T + 9;
-      const y = r.y * T + 11 + size;
-      const text = r.name.toUpperCase();
-      const w = ctx.measureText(text).width;
-      ctx.fillStyle = 'rgba(255,255,255,0.88)';
-      roundRect(ctx, x - 5, y - size - 1, w + 10, size + 7, (size + 7) / 2);
+    if (this.roomSigns?.size !== size) {
+      this.roomSigns = { size, signs: layoutRoomSigns(ctx, size) };
+    }
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'alphabetic';
+    for (const { text, font, bounds: { x, y, w, h }, baseline } of this.roomSigns.signs) {
+      ctx.font = font;
+      ctx.fillStyle = '#f5faff';
+      roundRect(ctx, x, y, w, h, h / 2);
       ctx.fill();
       ctx.fillStyle = '#1f5ba8';
-      ctx.fillText(text, x, y + 1);
+      ctx.fillText(text, x + w / 2, baseline, w - ROOM_SIGN_PAD_X * 2);
     }
     ctx.restore();
+    return this.roomSigns.signs.map(sign => sign.bounds);
   }
 
-  private drawDeviceLabels(ctx: CanvasRenderingContext2D, game: Game, cam: Camera, view: ViewState): void {
+  private drawDeviceLabels(ctx: CanvasRenderingContext2D, game: Game, cam: Camera, view: ViewState, roomSigns: Bounds[]): void {
     ctx.save();
     ctx.textAlign = 'center';
     for (const d of Object.values(game.s.net.devices)) {
@@ -1344,8 +1348,10 @@ export class OfficeRenderer {
         ctx.font = `800 ${fs}px Nunito, system-ui, sans-serif`;
         const w = ctx.measureText(name).width;
         const y = d.pos.y + 5;
+        const bounds = { x: d.pos.x - w / 2 - 3, y: y - fs / 2 - 2, w: w + 6, h: fs + 4 };
+        if (roomSigns.some(sign => overlaps(sign, bounds))) continue;
         ctx.fillStyle = 'rgba(28,45,72,0.92)';
-        roundRect(ctx, d.pos.x - w / 2 - 3, y - fs / 2 - 2, w + 6, fs + 4, (fs + 4) / 2);
+        roundRect(ctx, bounds.x, bounds.y, bounds.w, bounds.h, bounds.h / 2);
         ctx.fill();
         ctx.fillStyle = '#ffffff';
         ctx.textBaseline = 'middle';
@@ -1357,8 +1363,10 @@ export class OfficeRenderer {
       const y = d.pos.y + (hh * dScale(d.kind)) / 2 + 14;
       ctx.font = '800 10px Nunito, system-ui, sans-serif';
       const w = ctx.measureText(name).width;
+      const bounds = { x: d.pos.x - w / 2 - 6, y: y - 11, w: w + 12, h: 15 };
+      if (roomSigns.some(sign => overlaps(sign, bounds))) continue;
       ctx.fillStyle = d.kind === 'rogue' ? '#facc15' : 'rgba(28,45,72,0.9)';
-      roundRect(ctx, d.pos.x - w / 2 - 6, y - 11, w + 12, 15, 7.5);
+      roundRect(ctx, bounds.x, bounds.y, bounds.w, bounds.h, bounds.h / 2);
       ctx.fill();
       ctx.fillStyle = d.kind === 'rogue' ? '#1f2937' : '#ffffff';
       ctx.fillText(name, d.pos.x, y + 0.5);
@@ -1366,7 +1374,7 @@ export class OfficeRenderer {
     ctx.restore();
   }
 
-  private drawPeopleLabels(ctx: CanvasRenderingContext2D, game: Game, cam: Camera, view: ViewState): void {
+  private drawPeopleLabels(ctx: CanvasRenderingContext2D, game: Game, cam: Camera, view: ViewState, roomSigns: Bounds[]): void {
     ctx.save();
     ctx.textAlign = 'center';
     ctx.font = '800 10px Nunito, system-ui, sans-serif';
@@ -1376,8 +1384,10 @@ export class OfficeRenderer {
       if (!show) continue;
       const name = game.employeeAt(p.id).r.name;
       const w = ctx.measureText(name).width;
+      const bounds = { x: p.pos.x - w / 2 - 6, y: p.pos.y + 17, w: w + 12, h: 15 };
+      if (roomSigns.some(sign => overlaps(sign, bounds))) continue;
       ctx.fillStyle = 'rgba(124,58,237,0.9)';
-      roundRect(ctx, p.pos.x - w / 2 - 6, p.pos.y + 17, w + 12, 15, 7.5);
+      roundRect(ctx, bounds.x, bounds.y, bounds.w, bounds.h, bounds.h / 2);
       ctx.fill();
       ctx.fillStyle = '#fff';
       ctx.fillText(name, p.pos.x, p.pos.y + 28.5);
