@@ -43,9 +43,9 @@ describe('office room signs', () => {
   it('reduces text size when a wide font does not fit', () => {
     const ctx = measuringContext(1.5);
     const signs = layoutRoomSigns(ctx, 14);
-    const manager = signs.find(sign => sign.text === 'MANAGER')!;
+    const noc = signs.find(sign => sign.text === 'NOC')!;
     const borealis = signs.find(sign => sign.text.endsWith('BOREALIS'))!;
-    expect(manager.font).toContain('14px');
+    expect(noc.font).toContain('14px');
     expect(borealis.font).not.toContain('14px');
     ctx.font = borealis.font;
     expect(ctx.measureText(borealis.text).width).toBeLessThanOrEqual(borealis.bounds.w - ROOM_SIGN_PAD_X * 2 + 0.0001);
