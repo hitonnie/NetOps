@@ -1,0 +1,27 @@
+name: Rename the Packet Patrol source branch
+
+on:
+  push:
+    branches: [netops-source]
+    paths: [.github/workflows/rename-source-branch.yml]
+
+permissions:
+  contents: write
+
+jobs:
+  rename:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Rename source branch
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          old_branch='netops-source'
+          new_branch='packet-patrol-source'
+          if [[ "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/$old_branch" --jq .object.sha)" != "$GITHUB_SHA" ]]; then
+            echo 'The source branch changed. Stopping the rename.'
+            exit 1
+          fi
+          gh api --method POST "repos/$GITHUB_REPOSITORY/branches/$old_branch/rename" -f new_name="$new_branch" --jq .name

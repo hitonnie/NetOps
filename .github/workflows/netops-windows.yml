@@ -2,7 +2,7 @@ name: Package the Windows installer
 
 on:
   push:
-    branches: [netops-source]
+    branches: [packet-patrol-source]
     paths: [.github/workflows/netops-windows.yml]
 
 permissions:
@@ -60,7 +60,7 @@ jobs:
           $oldDesktop = Join-Path ([Environment]::GetFolderPath('DesktopDirectory')) 'NetOps.lnk'
           $oldStartMenu = Join-Path ([Environment]::GetFolderPath('Programs')) 'NetOps.lnk'
           $previousSetup = Join-Path $env:RUNNER_TEMP 'NetOps-Setup-1.0.2.exe'
-          gh release download v1.0.2 --repo hitonnie/NetOps --pattern NetOps-Setup-1.0.2.exe --output $previousSetup
+          gh release download v1.0.2 --repo hitonnie/PacketPatrol --pattern NetOps-Setup-1.0.2.exe --output $previousSetup
           if ($LASTEXITCODE -ne 0) {
             throw 'Previous installer download failed.'
           }
@@ -106,4 +106,4 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           sha256sum -c SHA256SUMS.txt
-          gh release create v1.0.3 Packet-Patrol-Setup-1.0.3.exe SHA256SUMS.txt --repo hitonnie/NetOps --target f955094de7823d10b6e527884afa57294e6d4d1a --title "Packet Patrol 1.0.3" --notes "NetOps is now Packet Patrol. The installer updates the desktop and Start menu shortcuts. Existing Windows saves stay in the same location."
+          gh release create v1.0.3 Packet-Patrol-Setup-1.0.3.exe SHA256SUMS.txt --repo hitonnie/PacketPatrol --target f955094de7823d10b6e527884afa57294e6d4d1a --title "Packet Patrol 1.0.3" --notes "NetOps is now Packet Patrol. The installer updates the desktop and Start menu shortcuts. Existing Windows saves stay in the same location."
