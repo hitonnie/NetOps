@@ -4,9 +4,11 @@ import { SEV_LABEL, SLA } from '../sim/game';
 import type { Incident } from '../sim/types';
 import { MANUAL } from '../content/manual';
 import { useGameTick, useUi } from './ctx';
+import { useLanguage } from './Language';
 import { Icon } from './icons';
 
 function IncidentCard({ inc }: { inc: Incident }) {
+  const { t } = useLanguage();
   const { game, ui, setUi, openManual, flyTo, openDevice, select } = useUi();
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
   const expanded = ui.expandedIncident === inc.id;
@@ -65,7 +67,7 @@ function IncidentCard({ inc }: { inc: Incident }) {
             </p>
           )}
           <div className="section-title" style={{ marginTop: 6 }}>
-            Checklist
+            {t('Checklist')}
           </div>
           <ul className="checklist">
             {inc.checklist.map((c) => (
@@ -92,17 +94,17 @@ function IncidentCard({ inc }: { inc: Incident }) {
           )}
           <div className="row wrap" style={{ gap: 6, marginTop: 8 }}>
             <button className="btn primary small" onClick={verify} title="Run checks against the affected users/services. Closing an incident that isn't fixed costs a little confidence.">
-              <Icon name="check" size={16} /> Verify &amp; close
+              <Icon name="check" size={16} /> {t('Verify & close')}
             </button>
             <button className="btn small" onClick={hint} disabled={inc.hintsUsed >= 3} title={game.s.settings.hintMode === 'earned' ? `Costs 1 hint token (you have ${game.s.hintTokens}). Each hint lowers this incident's score.` : 'Free hints — each one lowers the score for this incident by 25%.'}>
-              <Icon name="bulb" size={16} /> Hint {inc.hintsUsed}/3{game.s.settings.hintMode === 'earned' ? ` · ${game.s.hintTokens} tokens` : ''}
+              <Icon name="bulb" size={16} /> {t('Hint')} {inc.hintsUsed}/3{game.s.settings.hintMode === 'earned' ? ` · ${game.s.hintTokens} tokens` : ''}
             </button>
             <button className="btn small" onClick={() => setMsg({ ok: true, text: game.statusUpdate(inc.id).msg })} title="Keep your manager informed — reduces the confidence hit from SLA breaches.">
-              <Icon name="send" size={16} /> Status update
+              <Icon name="send" size={16} /> {t('Status update')}
             </button>
             {userDevs.length > 0 && (
               <button className="btn small" onClick={() => setMsg({ ok: true, text: game.askRestart(inc.id).msg })} title="Ask affected users to restart their computers (they will re-request DHCP).">
-                <Icon name="refresh" size={16} /> Ask users to restart
+                <Icon name="refresh" size={16} /> {t('Ask users to restart')}
               </button>
             )}
             {deskTarget && (
@@ -114,13 +116,13 @@ function IncidentCard({ inc }: { inc: Incident }) {
                   openDevice(deskTarget.id);
                 }}
               >
-                <Icon name="target" size={16} /> Go to desk
+                <Icon name="target" size={16} /> {t('Go to desk')}
               </button>
             )}
           </div>
           <div className="row wrap" style={{ gap: 6, marginTop: 8 }}>
             <span className="dim" style={{ fontSize: 14 }}>
-              <Icon name="book" size={14} /> Runbook:
+              <Icon name="book" size={14} /> {t('Runbook')}:
             </span>
             {game.manualRefs(inc).map((m) => (
               <button key={m} className="linkish" style={{ fontSize: 14 }} onClick={() => openManual(m)}>
@@ -130,7 +132,7 @@ function IncidentCard({ inc }: { inc: Incident }) {
           </div>
           <details style={{ marginTop: 8 }}>
             <summary className="dim" style={{ fontSize: 14, cursor: 'pointer' }}>
-              Timeline
+              {t('Timeline')}
             </summary>
             <ul style={{ margin: '6px 0 0', paddingLeft: 18, fontSize: 14 }}>
               {inc.timeline.map((t, i) => (
@@ -147,6 +149,7 @@ function IncidentCard({ inc }: { inc: Incident }) {
 }
 
 export function IncidentPanel() {
+  const { t } = useLanguage();
   const { game, ui, setUi } = useUi();
   useGameTick(game);
   const [showResolved, setShowResolved] = useState(false);
@@ -156,14 +159,14 @@ export function IncidentPanel() {
     .sort((a, b) => Number(b.security) - Number(a.security) || a.severity - b.severity || (a.reportedAt ?? 0) - (b.reportedAt ?? 0));
   const resolved = game.s.incidents.filter((i) => i.status === 'resolved').slice(-4).reverse();
   return (
-    <section id="incidents" className={`incidents ${ui.incidentsOpen ? 'is-open' : ''}`} aria-label="Incidents">
+    <section id="incidents" className={`incidents ${ui.incidentsOpen ? 'is-open' : ''}`} aria-label={t('Incidents')}>
       <div className="inc-head">
         <Icon name="warning" size={18} style={{ color: open.length ? 'var(--bad)' : 'var(--good)' }} />
-        <span>{open.length ? `${open.length} active incident${open.length > 1 ? 's' : ''}` : 'No active incidents'}</span>
+        <span>{open.length ? `${open.length} active incident${open.length > 1 ? 's' : ''}` : t('No active incidents')}</span>
         <span className="grow" />
         {resolved.length > 0 && (
           <button className="btn small ghost" onClick={() => setShowResolved((v) => !v)} aria-expanded={showResolved}>
-            {showResolved ? 'Hide' : 'Recent'} ({resolved.length})
+            {t(showResolved ? 'Hide' : 'Recent')} ({resolved.length})
           </button>
         )}
         <button className="btn small ghost incident-close" onClick={() => setUi((u) => ({ ...u, incidentsOpen: false }))} aria-label="Close incidents">

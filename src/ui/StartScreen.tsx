@@ -7,6 +7,10 @@ import { ADVANCED_SCENARIOS } from '../incidents/advanced';
 import { SCENARIOS } from '../incidents/scenarios';
 import { Game, rankFor } from '../sim/game';
 import { gameIconUrl } from './icons';
+import { LanguagePicker, useLanguage } from './Language';
+import { browserIncidents } from './playableIncidents';
+
+const practiceScenarios = ADVANCED_SCENARIOS.filter((scenario) => !browserIncidents || browserIncidents.has(scenario.id));
 
 const FEATURES = [
   'A stateful network: VLANs, trunks, DHCP, DNS, routing, ACLs, NAT, Wi-Fi, PoE — your commands change it.',
@@ -16,6 +20,7 @@ const FEATURES = [
 ];
 
 export function StartScreen({ onStart }: { onStart: (g: Game) => void }) {
+  const { t } = useLanguage();
   const [saved] = useState(() => Game.load());
   const [tutorial, setTutorial] = useState(true);
   const [hintMode, setHintMode] = useState<'earned' | 'free'>('earned');
@@ -39,8 +44,8 @@ export function StartScreen({ onStart }: { onStart: (g: Game) => void }) {
 
   const start = () => {
     const sd = seed ? Number(seed) >>> 0 : (Math.random() * 2 ** 32) >>> 0;
-    const practice = ADVANCED_SCENARIOS.find((scenario) => scenario.id === practiceId);
-    const g = Game.create(sd, { tutorial: !practice && tutorial, reproducible: repro, hintMode });
+    const practice = practiceScenarios.find((scenario) => scenario.id === practiceId);
+    const g = Game.create(sd, { tutorial: !practice && tutorial, reproducible: repro, hintMode, browserIncidents });
     if (practice && !g.startPractice(practice)) {
       setConfirmNew(false);
       setStartError('The practice incident failed to start. Choose another incident or try a new game.');
@@ -55,28 +60,28 @@ export function StartScreen({ onStart }: { onStart: (g: Game) => void }) {
   };
 
   const items: MainMenuItem[] = [
-    ...(saved ? [{ id: 'continue', label: 'CONTINUE', variant: 'xp' as const, action: () => onStart(saved), hint: `Resume ${fmtDay(saved.s.t)} ${fmtClock(saved.s.t)}` }] : []),
+    ...(saved ? [{ id: 'continue', label: t('Continue').toUpperCase(), variant: 'xp' as const, action: () => onStart(saved), hint: `Resume ${fmtDay(saved.s.t)} ${fmtClock(saved.s.t)}` }] : []),
     {
       id: 'new',
-      label: confirmNew ? 'OVERWRITE SAVE?' : 'NEW GAME',
+      label: t(confirmNew ? 'Overwrite save?' : 'New game').toUpperCase(),
       variant: confirmNew ? 'destructive' : saved ? 'default' : 'xp',
       action: () => (saved && !confirmNew ? setConfirmNew(true) : start()),
       hint: saved ? 'Starts over and replaces your saved game (click twice)' : 'Start your first shift',
     },
-    { id: 'tutorial', label: `TUTORIAL: ${tutorial ? 'ON' : 'OFF'}`, variant: 'secondary', action: () => setTutorial((t) => !t), hint: 'A guided first incident — recommended for your first game' },
+    { id: 'tutorial', label: `${t('Tutorial')}: ${t(tutorial ? 'On' : 'Off')}`.toUpperCase(), variant: 'secondary', action: () => setTutorial((t) => !t), hint: 'A guided first incident — recommended for your first game' },
     {
       id: 'hints',
-      label: `HINTS: ${hintMode === 'earned' ? 'EARNED' : 'FREE'}`,
+      label: `${t('Hints')}: ${t(hintMode === 'earned' ? 'Earned' : 'Free')}`.toUpperCase(),
       variant: 'secondary',
       action: () => setHintMode((m) => (m === 'earned' ? 'free' : 'earned')),
       hint: 'Earned: hints cost tokens you win with fast fixes. Free: unlimited hints, lower scores.',
     },
-    { id: 'options', label: 'OPTIONS', variant: options ? 'default' : 'secondary', action: () => setOptions((o) => !o), hint: 'Seed and reproducible mode' },
-    { id: 'practice', label: 'PRACTICE INCIDENTS', variant: showPractice ? 'default' : 'secondary', action: () => {
+    { id: 'options', label: t('Options').toUpperCase(), variant: options ? 'default' : 'secondary', action: () => setOptions((o) => !o), hint: 'Seed and reproducible mode' },
+    { id: 'practice', label: t('Practice Incidents').toUpperCase(), disabled: practiceScenarios.length === 0, variant: showPractice ? 'default' : 'secondary', action: () => {
       if (showPractice) setPracticeId('');
       setShowPractice(!showPractice);
     }, hint: 'Choose a CCNA incident to open at the start of your next game' },
-    ...(desktop ? [{ id: 'quit', label: 'QUIT', variant: 'outline' as const, action: () => window.close(), hint: 'Close Packet Patrol (your game is saved)' }] : []),
+    ...(desktop ? [{ id: 'quit', label: t('Quit').toUpperCase(), variant: 'outline' as const, action: () => window.close(), hint: 'Close Packet Patrol (your game is saved)' }] : []),
   ];
 
   return (
@@ -92,23 +97,24 @@ export function StartScreen({ onStart }: { onStart: (g: Game) => void }) {
             </span>
           </div>
           <h1 className="retro m-0 text-[clamp(1.5rem,7vw,3rem)] leading-tight text-xp [text-shadow:5px_5px_0_#000]">PACKET PATROL</h1>
-          <div className="retro mt-4 text-sm leading-relaxed text-primary [text-shadow:3px_3px_0_#000]">OFFICE NETWORK ENGINEER</div>
+          <div className="retro mt-4 text-sm leading-relaxed text-primary [text-shadow:3px_3px_0_#000]">{t('Office Network Engineer').toUpperCase()}</div>
           <p className="mt-6 text-[17px] leading-relaxed text-muted-foreground">
-            Run the network of a busy software company. Watch the office from above, take incident reports, investigate with real Cisco-style and Windows/Linux commands, fix the root cause — and keep everyone productive.
+            {t('Run the network of a busy software company. Investigate outages, repair devices, and get the office back online.')}
           </p>
-          <ul className="feature-list">
+          {desktop && <ul className="feature-list">
             {FEATURES.map((f) => (
               <li key={f}>
                 <span className="mt-2 size-2.5 shrink-0 bg-xp" aria-hidden />
                 <span>{f}</span>
               </li>
             ))}
-          </ul>
-          <p className="text-sm text-muted-foreground">Play with a mouse and keyboard. All company names, people and incidents are fictional. {desktop ? 'Your game autosaves to a file on this PC.' : 'Refreshing the page resets your progress.'}</p>
+          </ul>}
+          <p className="text-sm text-muted-foreground">{t('Play with a mouse and keyboard.')} {t(desktop ? 'The Windows edition autosaves to this PC.' : 'Browser play includes up to 10 incidents. Refreshing resets progress and draws a new set.')}</p>
         </section>
 
         <div ref={menuRef} className="start-menu flex min-w-0 justify-center">
-          <MainMenu className="w-full max-w-[460px]" items={items} title="Main Menu" description={saved ? `SAVE: ${fmtDay(saved.s.t)} ${fmtClock(saved.s.t)}` : 'NEW HIRE · DAY 1'}>
+          <MainMenu className="w-full max-w-[460px]" items={items} title={t('Main Menu')} description={saved ? `SAVE: ${fmtDay(saved.s.t)} ${fmtClock(saved.s.t)}` : 'NEW HIRE · DAY 1'}>
+            <LanguagePicker />
             {startError && <p className="tone-warn" role="alert">{startError}</p>}
             {saved && (
               <p className="retro mt-6 text-center text-[9px] leading-loose text-muted-foreground">
@@ -119,22 +125,22 @@ export function StartScreen({ onStart }: { onStart: (g: Game) => void }) {
             )}
             {showPractice && (
               <div className="mt-6 grid grid-cols-1 gap-2">
-                <label htmlFor="practice-incident">First incident</label>
+                <label htmlFor="practice-incident">{t('First incident')}</label>
                 <select id="practice-incident" className="min-w-0 justify-self-stretch truncate" aria-describedby="practice-incident-help" value={practiceId} onChange={(e) => setPracticeId(e.target.value)}>
-                  <option value="">Normal shift</option>
-                  {ADVANCED_SCENARIOS.map((scenario) => <option key={scenario.id} value={scenario.id}>{scenario.name}</option>)}
+                  <option value="">{t('Normal shift')}</option>
+                  {practiceScenarios.map((scenario) => <option key={scenario.id} value={scenario.id}>{t(scenario.name)}</option>)}
                 </select>
-                <p id="practice-incident-help" className="m-0 text-sm text-muted-foreground">Choose an incident, then select New Game.</p>
+                <p id="practice-incident-help" className="m-0 text-sm text-muted-foreground">{t('Choose an incident, then select New Game.')}</p>
               </div>
             )}
             {options && (
               <div className="mt-6 flex flex-col gap-3">
                 <label className="field">
-                  Seed
+                  {t('Seed')}
                   <input type="text" className="mono" value={seed} placeholder="random" onChange={(e) => setSeed(e.target.value.replace(/\D/g, ''))} />
                 </label>
                 <label className="row">
-                  <input type="checkbox" checked={repro} onChange={(e) => setRepro(e.target.checked)} /> Reproducible mode (same seed → same incidents)
+                  <input type="checkbox" checked={repro} onChange={(e) => setRepro(e.target.checked)} /> {t('Reproducible mode')}
                 </label>
               </div>
             )}

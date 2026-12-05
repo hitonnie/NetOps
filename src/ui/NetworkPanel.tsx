@@ -3,6 +3,7 @@ import { BRANCH } from '../net/branch';
 import type { Device } from '../net/model';
 import { SUBNETS } from '../net/topology';
 import { useUi } from './ctx';
+import { useLanguage } from './Language';
 import { Icon } from './icons';
 
 const GROUPS: { label: string; kinds: Device['kind'][] }[] = [
@@ -240,18 +241,19 @@ function IpPlan() {
 }
 
 export function NetworkPanel() {
+  const { t } = useLanguage();
   const [tab, setTab] = useState<'devices' | 'topology' | 'ip'>('devices');
   return (
     <>
       <div className="tabs" role="tablist">
         <button className="tab" role="tab" aria-selected={tab === 'devices'} onClick={() => setTab('devices')}>
-          Devices
+          {t('Devices')}
         </button>
         <button className="tab" role="tab" aria-selected={tab === 'topology'} onClick={() => setTab('topology')}>
-          Topology
+          {t('Topology')}
         </button>
         <button className="tab" role="tab" aria-selected={tab === 'ip'} onClick={() => setTab('ip')}>
-          IP plan
+          {t('IP plan')}
         </button>
       </div>
       {tab === 'devices' && <Devices />}

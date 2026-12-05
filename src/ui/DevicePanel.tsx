@@ -11,6 +11,7 @@ import { type DevWindow, useGameTick, useUi } from './ctx';
 import { ConfirmButton } from './ConfirmButton';
 import { Icon } from './icons';
 import { Terminal } from './Terminal';
+import { useLanguage } from './Language';
 import { useFollowOutput } from './useFollowOutput';
 import { fitDeviceWindow, WINDOW_MARGIN, type WindowBounds } from './windowBounds';
 
@@ -872,6 +873,7 @@ function IspTab({ d }: { d: Device }) {
 // ---------------------------------------------------------------------------
 
 export function DeviceWindow({ w, bounds, workspace }: { w: DevWindow; bounds: WindowBounds; workspace: { width: number; height: number } }) {
+  const { t: translate } = useLanguage();
   const { game, ui, setUi, closeWindow, focusWindow } = useUi();
   useGameTick(game);
   const d = game.dev(w.devId);
@@ -952,7 +954,7 @@ export function DeviceWindow({ w, bounds, workspace }: { w: DevWindow; bounds: W
       <div className="tabs" role="tablist">
         {tabs.map((t) => (
           <button key={t.id} className="tab" role="tab" aria-selected={tab === t.id} onClick={() => setTab(t.id)}>
-            {t.label}
+            {translate(t.label)}
           </button>
         ))}
       </div>

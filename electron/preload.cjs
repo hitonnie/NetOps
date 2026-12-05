@@ -7,6 +7,7 @@ const { contextBridge, ipcRenderer } = require('electron');
 
 contextBridge.exposeInMainWorld('netopsDesktop', {
   saveLocation: ipcRenderer.sendSync('netops:save-location'),
+  setupLanguage: ipcRenderer.sendSync('netops:setup-language'),
   readSave: (fromBackup = false) => ipcRenderer.sendSync('netops:save-read', fromBackup),
   writeSave: (json) => ipcRenderer.sendSync('netops:save-write', json),
   openSaveFolder: () => ipcRenderer.invoke('netops:save-open-folder'),

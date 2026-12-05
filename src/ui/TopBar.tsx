@@ -5,6 +5,7 @@ import { AUTOSAVE_MS, desktop } from '../core/platform';
 import { daylight, fmtClock, fmtDay, isWeekend, minuteOfDay } from '../core/time';
 import { prodLevel, rankProgress, SPEEDS } from '../sim/game';
 import { useGameTick, useUi } from './ctx';
+import { useLanguage } from './Language';
 import { Icon } from './icons';
 
 const TONE_FILL: Record<string, string> = {
@@ -17,6 +18,7 @@ const TONE_FILL: Record<string, string> = {
 const LEVEL_UP_MS = 6000;
 
 export function TopBar() {
+  const { t } = useLanguage();
   const { game, setDrawer, showIncident } = useUi();
   useGameTick(game);
   const s = game.s;
@@ -39,7 +41,7 @@ export function TopBar() {
         <XpBar
           variant="retro"
           value={p}
-          label="PRODUCTIVITY"
+          label={t('Productivity').toUpperCase()}
           valueLabel={
             <span className={`tone-${lvl.tone}`}>
               {Math.round(p)}% {trend < -3 ? '▼' : trend > 3 ? '▲' : ''}
@@ -53,11 +55,11 @@ export function TopBar() {
         <XpBar value={levelUp ? 100 : rank.pct} label={`LV${rank.level} ${rank.short}`} valueLabel={rank.next !== null ? `${s.score.toLocaleString()}/${rank.next.toLocaleString()}` : `${s.score.toLocaleString()} MAX`} levelUp={levelUp} aria-label={`Rank ${rank.name}, score ${s.score}`} />
       </div>
       <div className="stat" title="IT budget in sigils (§) for purchases. Topped up every evening based on how the day went.">
-        <small>Budget</small>
+        <small>{t('Budget')}</small>
         <b style={{ color: s.budget < 500 ? 'var(--crit)' : 'var(--gold)' }}>{money(s.budget)}</b>
       </div>
       <button className="stat btn ghost" style={{ alignItems: 'flex-start', padding: '2px 6px', textTransform: 'none' }} onClick={() => setDrawer('manager')} title="Your manager's confidence in you. If it reaches 0 you are fired.">
-        <small>Manager</small>
+        <small>{t('Manager')}</small>
         <b className={sat >= 50 ? 'tone-good' : sat >= 30 ? 'tone-warn' : 'tone-crit'}>
           {Math.round(sat)} {satLabel.toUpperCase()}
         </b>
@@ -84,11 +86,11 @@ export function TopBar() {
         </div>
         {canSkip && (
           <button className="btn primary" onClick={() => game.skipToMorning()} title="Fast-forward to the next working morning">
-            <Icon name="skip" size={16} /> Skip to morning
+            <Icon name="skip" size={16} /> {t('Skip to morning')}
           </button>
         )}
         {desktop && <AutosaveBadge />}
-        <button className="btn ghost" onClick={() => setDrawer('settings')} aria-label="Settings and game menu" title="Settings & game menu">
+        <button className="btn ghost" onClick={() => setDrawer('settings')} aria-label={t('Settings & game')} title={t('Settings & game')}>
           <Icon name="settings" />
         </button>
       </div>

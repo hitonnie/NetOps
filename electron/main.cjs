@@ -84,6 +84,16 @@ function trusted(e) {
 function registerSaveFile() {
   const dir = path.join(app.getPath('userData'), 'saves');
   const saves = createSaveStore(dir);
+  ipcMain.on('netops:setup-language', (e) => {
+    e.returnValue = '';
+    if (!trusted(e) || !app.isPackaged) return;
+    try {
+      const file = path.join(path.dirname(process.execPath), 'setup-language.txt');
+      if (fs.statSync(file).size > 5) return;
+      const language = fs.readFileSync(file, 'utf8').trim();
+      if (['en', 'fr', 'zh-CN', 'es', 'it', 'ja', 'ru', 'pt-PT'].includes(language)) e.returnValue = language;
+    } catch { /* Existing installations may have no setup language. */ }
+  });
   ipcMain.on('netops:save-location', (e) => {
     e.returnValue = trusted(e) ? saves.file : '';
   });

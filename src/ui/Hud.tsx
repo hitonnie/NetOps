@@ -5,10 +5,12 @@ import { fmtClock } from '../core/time';
 import type { Toast } from '../sim/game';
 import { NOC_VIEW } from '../world/layout';
 import { type DrawerId, useGameTick, useUi } from './ctx';
+import { useLanguage } from './Language';
 import { Icon } from './icons';
 import { clampCam } from './OfficeView';
 
 export function Dock() {
+  const { t } = useLanguage();
   const { game, ui, setDrawer, setUi } = useUi();
   useGameTick(game);
   const s = game.s;
@@ -28,9 +30,9 @@ export function Dock() {
   return (
     <nav className="dock" aria-label="Main panels">
       {items.map((it) => (
-        <button key={it.id} className={`dock-btn ${ui.drawer === it.id ? 'active' : ''}`} onClick={() => setDrawer(ui.drawer === it.id ? null : it.id)} aria-label={it.label} aria-pressed={ui.drawer === it.id} title={`${it.label} (${it.key})`}>
+        <button key={it.id} className={`dock-btn ${ui.drawer === it.id ? 'active' : ''}`} onClick={() => setDrawer(ui.drawer === it.id ? null : it.id)} aria-label={t(it.label)} aria-pressed={ui.drawer === it.id} title={`${t(it.label)} (${it.key})`}>
           <Icon name={it.icon} size={26} />
-          <span className="lbl">{it.label}</span>
+          <span className="lbl">{t(it.label)}</span>
           <kbd>{it.key}</kbd>
           {it.badge ? (
             <span className="badge" aria-label={`${it.badge} new`}>
@@ -42,10 +44,10 @@ export function Dock() {
       <button
         className={`dock-btn incident-toggle ${ui.incidentsOpen ? 'active' : ''}`}
         onClick={() => setUi((u) => ({ ...u, incidentsOpen: !u.incidentsOpen, drawer: null }))}
-        aria-label={`Incidents (${activeIncidents} active)`}
+        aria-label={`${t('Incidents')} (${activeIncidents})`}
         aria-expanded={ui.incidentsOpen}
         aria-controls="incidents"
-        title="Incidents"
+        title={t('Incidents')}
       >
         <Icon name="warning" size={22} />
         {activeIncidents > 0 && <span className="badge">{activeIncidents}</span>}

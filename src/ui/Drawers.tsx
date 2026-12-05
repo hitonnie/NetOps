@@ -1,3 +1,5 @@
+import { LanguagePicker, useLanguage } from './Language';
+import { browserIncidents } from './playableIncidents';
 import { useState } from 'react';
 import { XpBar } from '@/components/ui/8bit-xp-bar';
 import { money } from '../core/money';
@@ -13,6 +15,7 @@ import { ManualPanel } from './ManualPanel';
 import { NetworkPanel } from './NetworkPanel';
 
 export function Drawer() {
+  const { t } = useLanguage();
   const { ui, setDrawer, game } = useUi();
   useGameTick(game);
   if (!ui.drawer) return null;
@@ -21,7 +24,7 @@ export function Drawer() {
   return (
     <aside
       className={`drawer ${wide ? 'wide' : ''}`}
-      aria-label={titles[ui.drawer]}
+      aria-label={t(titles[ui.drawer])}
       onKeyDown={(e) => {
         if (e.key === 'Escape') {
           e.stopPropagation();
@@ -30,7 +33,7 @@ export function Drawer() {
       }}
     >
       <div className="drawer-head">
-        <h2>{titles[ui.drawer]}</h2>
+        <h2>{t(titles[ui.drawer])}</h2>
         <span className="grow" />
         <button className="btn small ghost" onClick={() => setDrawer(null)} aria-label="Close panel">
           <Icon name="close" size={18} />
@@ -470,6 +473,7 @@ function Feed() {
 // ---------------------------------------------------------------------------
 
 function Settings() {
+  const { t } = useLanguage();
   const { game, restart, setUi } = useUi();
   const st = game.s.settings;
   const [seed, setSeed] = useState('');
@@ -482,14 +486,15 @@ function Settings() {
   };
   return (
     <div className="drawer-body stack">
+      <LanguagePicker />
       <div className="section-title" style={{ marginTop: 0 }}>
-        Gameplay
+        {t('Gameplay')}
       </div>
       <label className="row">
-        <input type="checkbox" checked={st.autoSlow} onChange={(e) => set({ autoSlow: e.target.checked })} /> Drop to 1× speed when a new incident is reported
+        <input type="checkbox" checked={st.autoSlow} onChange={(e) => set({ autoSlow: e.target.checked })} /> {t('Drop to 1x speed when a new incident is reported')}
       </label>
       <div className="card">
-        <b>Hint mode</b>
+        <b>{t('Hint mode')}</b>
         <label className="row" style={{ marginTop: 6 }}>
           <input type="radio" name="hm" checked={st.hintMode === 'earned'} onChange={() => set({ hintMode: 'earned' })} /> Earned — hints cost tokens (you have {game.s.hintTokens}); earn one per incident solved within SLA. Each hint reduces that incident's score by 15%.
         </label>
@@ -497,25 +502,26 @@ function Settings() {
           <input type="radio" name="hm" checked={st.hintMode === 'free'} onChange={() => set({ hintMode: 'free' })} /> Free — unlimited hints, but each one reduces that incident's score by 25%.
         </label>
       </div>
-      <div className="section-title">Display</div>
+      <div className="section-title">{t('Display')}</div>
       <label className="row">
-        <input type="checkbox" checked={st.labels} onChange={(e) => set({ labels: e.target.checked })} /> Show device labels when zoomed in
+        <input type="checkbox" checked={st.labels} onChange={(e) => set({ labels: e.target.checked })} /> {t('Show device labels when zoomed in')}
       </label>
       <label className="row">
-        <input type="checkbox" checked={st.reducedMotion} onChange={(e) => set({ reducedMotion: e.target.checked })} /> Reduce motion (no animated LEDs/rings)
+        <input type="checkbox" checked={st.reducedMotion} onChange={(e) => set({ reducedMotion: e.target.checked })} /> {t('Reduce motion')}
       </label>
       <button
         className="btn small"
         onClick={() => game.replayTutorial()}
+        disabled={!game.canReplayTutorial()}
       >
-        <Icon name="help" size={16} /> Replay tutorial
+        <Icon name="help" size={16} /> {t('Replay tutorial')}
       </button>
       <button className="btn small" onClick={() => setUi((u) => ({ ...u, showShortcuts: true, drawer: null }))}>
-        <Icon name="info" size={16} /> Keyboard shortcuts
+        <Icon name="info" size={16} /> {t('Keyboard shortcuts')}
       </button>
       {desktop ? (
         <>
-          <div className="section-title">Save</div>
+          <div className="section-title">{t('Save')}</div>
           <div className="row">
             <span className="chip fixed">AUTOSAVE: ON</span>
             <span className="muted">{game.lastSavedAt ? `Last saved ${new Date(game.lastSavedAt).toLocaleTimeString()}` : 'Waiting for the first save'}</span>
@@ -528,37 +534,37 @@ function Settings() {
           </div>
           <div className="row wrap">
             <button className="btn small" onClick={() => setSaved(game.save() ? 'Saved.' : 'Save failed. Storage is unavailable.')}>
-              <Icon name="save" size={16} /> Save now
+              <Icon name="save" size={16} /> {t('Save now')}
             </button>
             <button className="btn small" onClick={async () => {
               setSaved(await desktop?.openSaveFolder().catch(() => false) ? null : 'Save folder unavailable.');
             }}>
-              <Icon name="archive" size={16} /> Open save folder
+              <Icon name="archive" size={16} /> {t('Open save folder')}
             </button>
             {saved && <span className="muted">{saved}</span>}
           </div>
         </>
       ) : (
-        <p className="muted">Refreshing the page resets your progress.</p>
+        <p className="muted">{t('Browser play includes up to 10 incidents. Refreshing resets progress and draws a new set.')}</p>
       )}
-      <div className="section-title">New game</div>
+      <div className="section-title">{t('New game')}</div>
       <div className="muted" style={{ fontSize: 14.5 }}>
         Current seed: <span className="mono">{game.s.seed}</span>
         {game.s.reproducible ? ' (reproducible mode)' : ''}. Use the same seed with reproducible mode to replay the same incident sequence (useful for debugging and teaching).
       </div>
       <label className="field">
-        Seed (optional)
+        {t('Seed (optional)')}
         <input type="text" className="mono" value={seed} onChange={(e) => setSeed(e.target.value.replace(/\D/g, ''))} placeholder="random" />
       </label>
       <label className="row">
-        <input type="checkbox" checked={repro} onChange={(e) => setRepro(e.target.checked)} /> Reproducible mode
+        <input type="checkbox" checked={repro} onChange={(e) => setRepro(e.target.checked)} /> {t('Reproducible mode')}
       </label>
       <div className="row">
         <ConfirmButton
           className="btn"
           confirmLabel="Click again — current progress is lost"
           onConfirm={() => {
-            const g = Game.create(seed ? Number(seed) >>> 0 : (Math.random() * 2 ** 32) >>> 0, { tutorial: false, reproducible: repro, hintMode: st.hintMode });
+            const g = Game.create(seed ? Number(seed) >>> 0 : (Math.random() * 2 ** 32) >>> 0, { tutorial: false, reproducible: repro, hintMode: st.hintMode, browserIncidents });
             if (desktop && !g.save()) {
               setGameMenuError('Save failed. Your current game is still open.');
               return;
@@ -566,7 +572,7 @@ function Settings() {
             restart(g);
           }}
         >
-          Start new game
+          {t('Start new game')}
         </ConfirmButton>
         {desktop ? (
           <button
@@ -580,11 +586,11 @@ function Settings() {
             }}
             title="Save your progress and return to the title screen"
           >
-            Title screen
+            {t('Title screen')}
           </button>
         ) : (
           <ConfirmButton confirmLabel="Click again to end this session" onConfirm={() => restart()}>
-            Title screen
+            {t('Title screen')}
           </ConfirmButton>
         )}
       </div>

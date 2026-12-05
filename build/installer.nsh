@@ -24,8 +24,8 @@ Var PacketPatrolDesktopChoice
 !macroend
 
 !macro customWelcomePage
-  !define MUI_WELCOMEPAGE_TITLE "Welcome to ${PRODUCT_NAME} ${VERSION}"
-  !define MUI_WELCOMEPAGE_TEXT "Investigate network outages, repair devices, and practise CCNA topics in a simulated office.$\r$\n$\r$\nSelect Next to choose the install folder and desktop shortcut."
+  !define MUI_WELCOMEPAGE_TITLE "$(PPWelcome)"
+  !define MUI_WELCOMEPAGE_TEXT "$(PPWelcomeText)"
   !insertmacro skipPageIfUpdated
   !insertmacro MUI_PAGE_WELCOME
 !macroend
@@ -48,6 +48,12 @@ Var PacketPatrolDesktopChoice
 !macroend
 
 !macro customInstall
+  IfSilent +6
+  ClearErrors
+  FileOpen $0 "$INSTDIR\setup-language.txt" w
+  IfErrors +3
+  FileWrite $0 "$(PPLocale)"
+  FileClose $0
   ; The previous uninstaller sometimes keeps shortcuts during an upgrade.
   ${IfNot} ${Silent}
   ${AndIf} $PacketPatrolDesktopChoice == ${BST_UNCHECKED}
@@ -58,33 +64,34 @@ Var PacketPatrolDesktopChoice
 !macroend
 
 !macro customHeader
+!include "installer-languages.nsh"
 Function PacketPatrolFolderShow
   ${If} ${isUpdated}
     Abort
   ${EndIf}
-  !insertmacro MUI_HEADER_TEXT "Choose where to install" "Use the default folder or select Browse to pick another."
+  !insertmacro MUI_HEADER_TEXT "$(PPFolderTitle)" "$(PPFolderText)"
   nsDialogs::Create 1018
   Pop $0
   ${If} $0 == error
     Abort
   ${EndIf}
 
-  ${NSD_CreateLabel} 0 4u 100% 11u "Install ${PRODUCT_NAME} to:"
+  ${NSD_CreateLabel} 0 4u 100% 11u "$(PPFolderLabel)"
   Pop $0
   ${NSD_CreateDirRequest} 0 20u 100% 13u "$INSTDIR"
   Pop $PacketPatrolFolder
-  ${NSD_CreateBrowseButton} 0 40u 58u 14u "&Browse..."
+  ${NSD_CreateBrowseButton} 0 40u 58u 14u "$(PPBrowse)"
   Pop $0
   ${NSD_OnClick} $0 PacketPatrolBrowse
 
   ${If} $installMode == "all"
-    ${NSD_CreateLabel} 0 63u 100% 25u "Setup is updating the existing installation for all Windows users."
+    ${NSD_CreateLabel} 0 63u 100% 25u "$(PPAllUsers)"
   ${Else}
-    ${NSD_CreateLabel} 0 63u 100% 25u "Setup installs for your Windows account. Choose a folder you have permission to write to."
+    ${NSD_CreateLabel} 0 63u 100% 25u "$(PPCurrentUser)"
   ${EndIf}
   Pop $0
 
-  ${NSD_CreateCheckbox} 0 96u 100% 14u "Create a &desktop shortcut"
+  ${NSD_CreateCheckbox} 0 96u 100% 14u "$(PPDesktopShortcut)"
   Pop $PacketPatrolDesktopCheckbox
   ${NSD_SetState} $PacketPatrolDesktopCheckbox $PacketPatrolDesktopChoice
   nsDialogs::Show
@@ -93,7 +100,7 @@ FunctionEnd
 Function PacketPatrolBrowse
   Pop $0
   ${NSD_GetText} $PacketPatrolFolder $0
-  nsDialogs::SelectFolderDialog "Choose the parent folder for ${PRODUCT_NAME}." "$0"
+  nsDialogs::SelectFolderDialog "$(PPParentFolder)" "$0"
   Pop $0
   ${If} $0 != error
     ${GetFileName} "$0" $1
@@ -110,14 +117,14 @@ Function PacketPatrolFolderLeave
   System::Call 'shlwapi::PathIsRelativeW(w r0)i.r1'
   ${If} $0 == ""
   ${OrIf} $1 != 0
-    MessageBox MB_OK|MB_ICONEXCLAMATION "Choose a full path for the install folder."
+    MessageBox MB_OK|MB_ICONEXCLAMATION "$(PPFullPath)"
     Abort
   ${EndIf}
   ; The destination does not have to exist yet.
   System::Call 'kernel32::GetFullPathNameW(w r0, i ${NSIS_MAX_STRLEN}, w .r2, p 0)i.r1'
   ${If} $1 == 0
   ${OrIf} $1 >= ${NSIS_MAX_STRLEN}
-    MessageBox MB_OK|MB_ICONEXCLAMATION "Choose a valid path for the install folder."
+    MessageBox MB_OK|MB_ICONEXCLAMATION "$(PPValidPath)"
     Abort
   ${EndIf}
   StrCpy $0 "$2"
@@ -128,7 +135,7 @@ Function PacketPatrolFolderLeave
   ${GetRoot} "$0" $1
   ${If} $1 == ""
   ${OrIf} $0 == $1
-    MessageBox MB_OK|MB_ICONEXCLAMATION "Choose a folder inside a drive."
+    MessageBox MB_OK|MB_ICONEXCLAMATION "$(PPDriveFolder)"
     Abort
   ${EndIf}
 
@@ -140,7 +147,7 @@ Function PacketPatrolFolderLeave
       ${If} $2 != "."
       ${AndIf} $2 != ".."
         FindClose $1
-        MessageBox MB_OK|MB_ICONEXCLAMATION "Choose a new or empty folder for ${PRODUCT_NAME}."
+        MessageBox MB_OK|MB_ICONEXCLAMATION "$(PPEmptyFolder)"
         Abort
       ${EndIf}
       FindNext $1 $2
@@ -154,23 +161,23 @@ Function PacketPatrolReviewShow
   ${If} ${isUpdated}
     Abort
   ${EndIf}
-  !insertmacro MUI_HEADER_TEXT "Ready to install ${PRODUCT_NAME}" "Review the settings for version ${VERSION}."
+  !insertmacro MUI_HEADER_TEXT "$(PPReviewTitle)" "$(PPReviewText)"
   nsDialogs::Create 1018
   Pop $0
   ${If} $0 == error
     Abort
   ${EndIf}
-  ${NSD_CreateLabel} 0 4u 100% 25u "Select Install to begin. Select Back to change the folder or the desktop shortcut."
+  ${NSD_CreateLabel} 0 4u 100% 25u "$(PPReviewHelp)"
   Pop $0
-  ${NSD_CreateLabel} 0 38u 100% 11u "Install folder"
+  ${NSD_CreateLabel} 0 38u 100% 11u "$(PPInstallFolder)"
   Pop $0
   ${NSD_CreateText} 0 52u 100% 13u "$INSTDIR"
   Pop $0
   SendMessage $0 ${EM_SETREADONLY} 1 0
 
-  StrCpy $1 "Desktop shortcut: No"
+  StrCpy $1 "$(PPShortcutNo)"
   ${If} $PacketPatrolDesktopChoice == ${BST_CHECKED}
-    StrCpy $1 "Desktop shortcut: Yes"
+    StrCpy $1 "$(PPShortcutYes)"
   ${EndIf}
   ${NSD_CreateLabel} 0 74u 100% 12u "$1"
   Pop $0
@@ -194,7 +201,7 @@ Function PacketPatrolReviewLeave
     ${If} $1 == "1"
       RMDir "$INSTDIR"
     ${EndIf}
-    MessageBox MB_OK|MB_ICONEXCLAMATION "Setup cannot write to this folder. Select Back and choose another location."
+    MessageBox MB_OK|MB_ICONEXCLAMATION "$(PPWriteError)"
     Abort
   ${EndIf}
   Delete "$0"

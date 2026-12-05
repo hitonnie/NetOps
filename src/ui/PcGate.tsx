@@ -1,4 +1,5 @@
 import { type ReactNode, useEffect, useState } from 'react';
+import { LanguagePicker, useLanguage } from './Language';
 import { gameIconUrl } from './icons';
 
 const POINTER_QUERIES = ['(any-pointer: coarse)', '(any-pointer: fine)'] as const;
@@ -6,6 +7,7 @@ const touchOnly = () => !!window.matchMedia?.(POINTER_QUERIES[0]).matches && !wi
 
 /** Packet Patrol uses a mouse and keyboard. */
 export function PcGate({ children }: { children: ReactNode }) {
+  const { t } = useLanguage();
   const [touch, setTouch] = useState(touchOnly);
   useEffect(() => {
     // Once play is available, changing input devices must not discard the session.
@@ -24,8 +26,9 @@ export function PcGate({ children }: { children: ReactNode }) {
       <div className="pc-gate" role="alert">
         <div className="modal">
           <img src={gameIconUrl()} alt="" width={64} height={64} style={{ imageRendering: 'pixelated' }} />
-          <h2>Packet Patrol is a PC game</h2>
-          <p>It's built for a desktop or laptop with a mouse and keyboard — touch screens aren't supported. Open this page on your computer to play.</p>
+          <h2>{t('Packet Patrol is a PC game')}</h2>
+          <p>{t('Play with a mouse and keyboard.')}</p>
+          <LanguagePicker />
         </div>
       </div>
     );
