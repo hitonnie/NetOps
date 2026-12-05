@@ -1,0 +1,213 @@
+name: Audit Packet Patrol
+on:
+  push:
+    branches: [verify-packet-patrol-audit]
+    paths: [.github/workflows/audit-packet-patrol.yml]
+permissions:
+  contents: read
+jobs:
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 14
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          repository: hitonnie/PacketPatrol
+          ref: packet-patrol-source
+          path: game
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Apply audit fixes
+        shell: bash
+        working-directory: game
+        run: |
+          python3 - <<'PY'
+          import base64, json, zlib
+          from pathlib import Path
+          
+          patches = {"src/ui/Terminal.tsx":[[["    if (e.key === 'Tab') {","      e.preventDefault();","      setInput(shell.complete(input));","      return;"],["    if (e.key === 'Tab') {","      if (e.shiftKey || e.altKey || e.ctrlKey || e.metaKey || !input.trim()) return;","      const completed = shell.complete(input);","      if (completed !== input) {","        e.preventDefault();","        setInput(completed);","      }","      return;"]]],"src/ui/PcGate.tsx":[[["  const [touch, setTouch] = useState(touchOnly);","  useEffect(() => {","    const queries = POINTER_QUERIES.map((query) => window.matchMedia?.(query));","    const onPointer = () => setTouch(touchOnly());","    for (const query of queries) query?.addEventListener?.('change', onPointer);"],["  const [touch, setTouch] = useState(touchOnly);","  useEffect(() => {","    // Once play is available, changing input devices must not discard the session.","    if (!touch) return;","    const queries = POINTER_QUERIES.map((query) => window.matchMedia?.(query));","    const onPointer = () => { if (!touchOnly()) setTouch(false); };","    for (const query of queries) query?.addEventListener?.('change', onPointer);","    onPointer();"]],[["  }, []);"],["  }, [touch]);"]]],"src/sim/game.ts":[[["        if (st.version > SAVE_VERSION) return null;","        if (st.version !== SAVE_VERSION) continue;","        if (!Number.isFinite(st.t) || !Number.isInteger(st.speed) || st.speed < 0 || st.speed >= SPEEDS.length) continue;","        return new Game(st);"],["        if (st.version > SAVE_VERSION) return null;","        if (st.version !== SAVE_VERSION) continue;","        if (!Number.isFinite(st.t) || !Number.isInteger(st.speed) || st.speed < 0 || st.speed >= SPEEDS.length) continue;","        // The constructor only reads part of the save. Check the data used by","        // the first render and simulation tick before accepting this candidate.","        if (!st.settings || !st.stats || !st.rng?.misc || !st.director || !st.prodSamples || !st.inventory ||","            !st.net?.devices || !st.net.links || !st.tutorial?.flags ||","            ![st.score, st.budget, st.productivity, st.satisfaction].every(Number.isFinite) ||","            ![st.employees, st.meetings, st.incidents, st.inbox, st.tasks, st.purchases,","              st.prodHistory, st.manager, st.changes, st.feed, st.days].every(Array.isArray)) continue;","        return new Game(st);"]]],"tests/save.test.ts":[[["  it('loads the backup when the primary save has invalid game data', () => {"],["  it('loads the backup when the primary save has invalid game data', () => {"]],[["    expect(platform.desktop.readSave).toHaveBeenCalledWith(true);","  });"],["    expect(platform.desktop.readSave).toHaveBeenCalledWith(true);","  });","","  it('falls back when a primary save parses but is missing collections used in play', () => {","    const game = newGame();","    const backup = game.serialize();","    const damaged = JSON.stringify({ ...game.s, seed: 9, settings: null, inbox: null });","    platform.desktop.readSave.mockImplementation((fromBackup?: boolean) => fromBackup ? backup : damaged);","    expect(Game.load()?.s.seed).toBe(game.s.seed);","  });"]]],"website/dist/index.html":[[["  <main id=\"main\">"],["  <main id=\"main\" tabindex=\"-1\">"]]]}
+          for name, blocks in patches.items():
+              if name.startswith('website/'):
+                  continue
+              path = Path(name)
+              text = path.read_text(encoding='utf-8')
+              for before, after in blocks:
+                  old = '\n'.join(before)
+                  if text.count(old) != 1:
+                      raise ValueError(f'Unexpected baseline for {name}: {old[:120]}')
+                  text = text.replace(old, '\n'.join(after), 1)
+              path.write_text(text, encoding='utf-8')
+          
+          payload = {"build/installer.nsh":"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","build/installerHeader.bmp":"eNrt2i1uAkEYgOGthWRtUdWEepIaSPC9BZL0Fui6WiRBI7jA+kUjUb1AU1kmJZAVRdAZfhaeyfuZdeQJk1mYwetqmP2ubph2mI8wL2Eesla2W0W+nd16esxV6xgyFEMxFEOGYiiGYshQDMVQDFOUN5tJYsgQRaxhuf78dwwZMjyt7ftsvi/eiiFDneo0E3+yYcjQbjlPEkOGQC7zVvFW9kLxbxgM79Fw/D2tVmuHmM9SNYw5xzBkyDClYTF6PqqrMewPOvWNoe/hX4aNxVeoarV9Uu3ShmJ464aHJK9pLxXD+9tLGTJkeG7Dn+VkH0OGDM9tWJ/f2sTQf0+pbygyZOhOlDtRDBmKIUMxFEMxZCiGYiiGDMVQDMXwlgw3fPXlxw==","build/installerSidebar.bmp":"eNrt3L2LXFUYwOGJpYFtTSUIFkEFwSKooMIiWAW0FE0pEhBBBEtttFMsLFMIIkgsbBREsEwhWKx/Q6pYWYmlvvKSl8O5H/OxM5nZybM8G3bvzFzuPb977tyZze7p9R/eemTx/8e1+Lwan9/G54uXFotLiyuL+x93TvLz/sfjj50AAAAAAAAAAAAAAAAAAAAAAAAAAAAA0Prsn+9aBkRrtGbUK6dPHSCtd9TavNYardEardEardEardEarbVGa7RGa7Rm7z+31VprtGZHrR/Mf+4y7OY1rsPRGq3RGq3RGq3RGq21Rmu0PuKfEWittdZaX6DWB05r8xrX4WiN1lqjNVqjNVqjNVqjNVqjtdZojdZojdZojdZojdZojdZaozVaozVas9ROf1FxF639ZqXWaM3U0PlLCOa1DQYAAAAAAAAAAAAAAAAAAAAAAAAAAACAjXV/ZHvrjLDWAAAAAAAAAMBD68MPbobnnnmyW/7uOzdi+WunL7QL337zjVj4+vVXa8lLzz+ba4j7x9ej64z755KrT1zJL1pLt2Qr2zl8eLekdiQ2slsSa6uF7WNH9+KQ/fnXvdCNVfjk449i+S+//jS8c+x7fB27f/v7b3JJyfW0X8eI5bexwrqptXRLzrmdUw/vluS+xL+5a7dufdVt53Bto3txEVtXozp0v/j801ySB3mFji/i1hzzYeuo0LbIm2JVwxmxWeul27lK6zgD5Lc5zSt0bmftaT18Zi8Ov3Vudney+v3st+EBHOPQjnCcQuv+8dgcqxqZWGd+Xaf3maCrtF53O1dpHavKNWSy0V3L+t0RO7WpB956eB7OZ6X4NsYhD932VFbfzqwzxmo4aN2MmDmpbmU7l7aOLclpWx1Hd60m/hG0zsGvCZKzJiZp7WAd7XlTDkg+u02tM9fW3afrte45fN3tXNq6xJpndi0eeDStc7NjZ7u9yGfbvJDOAakL3aXzuiZIe/V7znm97nauMq/r4MmpXaejY53XU2OYOx4DUoOZy2sq5dX11PN1Xia1F8nnfL5edztXvDaraRunhdq1Y32+7s6NNRNzVHMAu0O9pm3cOnUdXlHqXN3N6zg/5GvhWlvdtJXtnFn56JV2rjD3ZXhrHUJHc23WjXP7AmT4/sbS19d19mtvKjGMwxfpo88Om23nzMqHC9sH1gu3mdfXF6519/5PvThqL0umbsqTec2dOuy7t6Tyra26gG+183r+najNtnNm5UtXGEtyy+Pf7v26+bf4AAAAAAAAAADgYXZy+fJBUURrtEZr5luf3b23F1prjdZoze6OjS9v/zhKO63RGq05vvdPvK+itVJaozWbXV/ti9ZaozVaczg/73j/7OXi5yBaK6U1WrN66329Z6K11kppjdZs1vrOe0/vlNZaa601WrPd1o/+/HeZatfeZ4rWWmuttVJa82CuzVbp7tpMa6211lprpQ7z2kxrrbXWWmuttd5v63//+HqU1lprrbXWWmvt/xYqpTVao7XW+/3dPX+HVmuttUZrVm/tb9lprbXWWmutNQAAAAAAAAAAAAAAAAAAAAAAAFxE/wGfYf4O"}
+          for name, encoded in payload.items():
+              Path(name).write_bytes(zlib.decompress(base64.b64decode(encoded)))
+          
+          def update(path, fn):
+              file = Path(path)
+              data = json.loads(file.read_text(encoding='utf-8'))
+              data['version'] = '1.0.5'
+              fn(data)
+              file.write_text(json.dumps(data, indent=2, ensure_ascii=False) + '\n', encoding='utf-8')
+          
+          def configure(data):
+              nsis = data['build']['nsis']
+              nsis.pop('allowToChangeInstallationDirectory')
+              nsis.update(license=None, include='build/installer.nsh', installerHeader='build/installerHeader.bmp', installerSidebar='build/installerSidebar.bmp')
+          update('package.json', configure)
+          update('package-lock.json', lambda data: data['packages'][''].update(version='1.0.5'))
+          
+          PY
+      - name: Install project dependencies
+        working-directory: game
+        run: npm ci --no-audit --no-fund
+      - name: Build Windows x64 installer
+        working-directory: game
+        run: npm run dist:win -- --publish never
+      - name: Verify the wizard and both shortcut choices
+        shell: pwsh
+        run: |
+          @'
+          import ctypes as c
+          import os
+          from ctypes import wintypes as w
+          from pathlib import Path
+          import subprocess
+          import tempfile
+          import time
+          
+          user = c.windll.user32
+          user.SendMessageW.argtypes = (w.HWND, w.UINT, w.WPARAM, w.LPARAM)
+          user.SendMessageW.restype = w.LPARAM
+          user.PostMessageW.argtypes = user.SendMessageW.argtypes
+          user.GetDlgItem.argtypes = (w.HWND, c.c_int)
+          user.GetDlgItem.restype = w.HWND
+          enum_callback = c.WINFUNCTYPE(w.BOOL, w.HWND, w.LPARAM)
+          startup = subprocess.STARTUPINFO()
+          startup.dwFlags = subprocess.STARTF_USESHOWWINDOW
+          startup.wShowWindow = subprocess.SW_HIDE
+          
+          def windows(parent=None):
+              handles = []
+              callback = enum_callback(lambda handle, _: handles.append(handle) or 1)
+              if parent:
+                  user.EnumChildWindows(parent, callback, 0)
+              else:
+                  user.EnumWindows(callback, 0)
+              return handles
+          
+          def owner(handle):
+              pid = w.DWORD()
+              user.GetWindowThreadProcessId(handle, c.byref(pid))
+              return pid.value
+          
+          def label(handle):
+              buf = c.create_unicode_buffer(2048)
+              user.SendMessageW(handle, 0x0D, len(buf), c.addressof(buf))
+              return buf.value
+          
+          def kind(handle):
+              buf = c.create_unicode_buffer(128)
+              user.GetClassNameW(handle, buf, len(buf))
+              return buf.value
+          
+          def eventually(fn, seconds=20):
+              deadline = time.monotonic() + seconds
+              while time.monotonic() < deadline:
+                  value = fn()
+                  if value:
+                      return value
+                  time.sleep(.15)
+              raise AssertionError('Timed out waiting for ' + repr(fn))
+          
+          def check_label(main, phrase):
+              try:
+                  return eventually(lambda: next((h for h in windows(main) if phrase in label(h)), None))
+              except AssertionError:
+                  print('Expected:', phrase, 'Children:', [(kind(h), label(h)) for h in windows(main) if label(h)], flush=True)
+                  print('Dialogs:', [(label(h), [label(child) for child in windows(h) if label(child)]) for h in windows() if owner(h) == owner(main) and h != main], flush=True)
+                  raise
+          
+          def click(handle):
+              assert handle and user.PostMessageW(handle, 0x00F5, 0, 0), handle
+
+          def navigate(main, control):
+              field = user.GetDlgItem(main, control)
+              print('Clicking', label(field), flush=True)
+              assert field and user.PostMessageW(main, 0x0111, control, field), field
+          
+          def desktop():
+              buf = c.create_unicode_buffer(1024)
+              assert c.windll.shell32.SHGetFolderPathW(None, 0x10, None, 0, buf) == 0
+              return Path(buf.value)
+          
+          installer = Path('game/release/Packet-Patrol-Setup-1.0.5.exe').resolve(strict=True)
+          def run(choose_desktop):
+              with tempfile.TemporaryDirectory(prefix='packet-patrol-wizard-check-') as tmp:
+                  target = Path(tmp) / 'Chosen folder'
+                  params = [str(installer), '/currentuser', '/D=' + str(target)]
+                  game = target / 'PacketPatrol.exe'
+                  link = desktop() / 'Packet Patrol.lnk'
+                  assert not link.exists()
+                  proc = subprocess.Popen(params, startupinfo=startup)
+                  try:
+                      main = eventually(lambda: next((h for h in windows() if owner(h) == proc.pid and 'Setup' in label(h)), None))
+                      check_label(main, 'Welcome to Packet Patrol 1.0.5')
+                      navigate(main, 1)
+                      check_label(main, 'Choose where to install')
+                      checkbox = check_label(main, 'desktop shortcut')
+                      assert user.SendMessageW(checkbox, 0x00F0, 0, 0) == 1
+                      assert check_label(main, 'Browse')
+                      path_box = eventually(lambda: next((h for h in windows(main) if kind(h) == 'Edit'), None))
+                      alternate = Path(tmp) / 'Alternate install folder'
+                      path_text = c.create_unicode_buffer(str(alternate))
+                      assert user.SendMessageW(path_box, 0x000C, 0, c.addressof(path_text))
+                      if not choose_desktop:
+                          click(checkbox)
+                          eventually(lambda: user.SendMessageW(checkbox, 0x00F0, 0, 0) == 0)
+                      navigate(main, 1)
+                      check_label(main, 'Ready to install Packet Patrol')
+                      check_label(main, 'Desktop shortcut: ' + ('Yes' if choose_desktop else 'No'))
+                      assert label(user.GetDlgItem(main, 1)).replace('&', '') == 'Install'
+                      assert not alternate.exists()
+                      navigate(main, 3)
+                      checkbox = check_label(main, 'desktop shortcut')
+                      assert user.SendMessageW(checkbox, 0x00F0, 0, 0) == int(choose_desktop)
+                      check_label(main, str(alternate))
+                      navigate(main, 1)
+                      check_label(main, 'Ready to install Packet Patrol')
+                      navigate(main, 1)
+                      check_label(main, 'Completing')
+                      launch = next((h for h in windows(main) if 'Run Packet Patrol' in label(h)), None)
+                      if launch and user.SendMessageW(launch, 0x00F0, 0, 0) == 1:
+                          click(launch)
+                      navigate(main, 1)
+                      assert proc.wait(25) == 0
+                      assert (alternate / game.name).is_file()
+                      assert link.exists() == choose_desktop
+                      print('Verified welcome, custom path, Back, review and installation. Desktop shortcut:', choose_desktop, flush=True)
+                  finally:
+                      if proc.poll() is None:
+                          proc.terminate()
+                          proc.wait(10)
+                      uninstaller = next(iter(alternate.glob('Uninstall*.exe')), None) if 'alternate' in locals() else None
+                      if uninstaller:
+                          result = subprocess.run([str(uninstaller), '/S', '/currentuser'], startupinfo=startup, timeout=30)
+                          assert result.returncode == 0
+                          eventually(lambda: not uninstaller.exists() and not link.exists())
+                      assert not link.exists()
+          
+          run(False)
+          run(True)
+          import hashlib
+          print('SHA-256: ' + hashlib.file_digest(installer.open('rb'), 'sha256').hexdigest())
+          '@ | python -
+      - name: Save the verified installer
+        uses: actions/upload-artifact@v4
+        with:
+          name: Packet-Patrol-Setup-1.0.5-Audited
+          path: game/release/Packet-Patrol-Setup-1.0.5.exe
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 30
