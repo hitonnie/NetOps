@@ -1,0 +1,99 @@
+name: Sync the full browser scenario update
+on:
+  push:
+    branches: [verify-full-browser-scenarios]
+    paths: [.github/workflows/full-browser-scenarios.yml]
+permissions:
+  contents: write
+jobs:
+  publish:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: packet-patrol-source
+          path: game
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+          path: site
+      - name: Verify the live change and sync the source and website
+        run: |
+          set -euo pipefail
+          temp=$(mktemp -d)
+          mkdir -p "$temp/assets" "$temp/play"
+          base=https://packetpatrol.vercel.app
+          for try in {1..48}; do
+            if curl --fail --silent --show-error "$base/" -o "$temp/index.html" &&
+               grep -Fq '37 scenarios' "$temp/index.html"; then break; fi
+            sleep 5
+          done
+          grep -Fq '37 scenarios' "$temp/index.html"
+          grep -Fq 'id="site-language"' "$temp/index.html"
+          grep -Fq 'Packet-Patrol-Setup-1.0.6.exe' "$temp/index.html"
+          curl --fail --silent --show-error "$base/play/index.html" -o "$temp/play/index.html"
+          grep -Fq 'Refreshing the page resets your progress.' "$temp/play/index.html"
+          curl --fail --silent --show-error "$base/assets/languages.js" -o "$temp/assets/languages.js"
+          grep -Fq '37 scénarios' "$temp/assets/languages.js"
+          cd game
+          python - <<'PY'
+          from pathlib import Path
+          import json
+          
+          replacements = json.loads("{\"src/sim/game.ts\":[[[\"import { BROWSER_INCIDENT_LIMIT } from '../incidents/browserPool';\"],[]],[[\"  constructor(state: SavedGameState, private readonly browserIncidents?: ReadonlySet<string>) {\"],[\"  constructor(state: SavedGameState) {\"]],[[\"  static create(seed: number, opts: { tutorial: boolean; reproducible: boolean; hintMode: 'earned' | 'free'; browserIncidents?: ReadonlySet<string> }): Game {\",\"    const g = new Game(newState(seed, opts), opts.browserIncidents);\"],[\"  static create(seed: number, opts: { tutorial: boolean; reproducible: boolean; hintMode: 'earned' | 'free' }): Game {\",\"    const g = new Game(newState(seed, opts));\"]],[[\"    if (!this.canReplayTutorial()) return;\"],[]],[[\"  canReplayTutorial(): boolean {\",\"    return !this.browserIncidents ||\",\"      (this.s.director.counter < BROWSER_INCIDENT_LIMIT && !this.s.incidents.some((inc) => inc.scenario === 'port-shutdown' && inc.status === 'resolved'));\",\"  }\",\"\",\"  private canSpawn(id: string, guided = false): boolean {\",\"    return !this.browserIncidents || (\",\"      this.s.director.counter < BROWSER_INCIDENT_LIMIT &&\",\"      (guided || id === COLLATERAL.id || this.browserIncidents.has(id)) &&\",\"      !this.s.incidents.some((incident) => incident.scenario === id)\",\"    );\",\"  }\",\"\",\"  spawnScenario(def: ScenarioDef, opts?: { target?: string; delay?: number; guided?: boolean }): Incident | null {\",\"    if (!this.canSpawn(def.id, opts?.guided)) return null;\"],[\"  spawnScenario(def: ScenarioDef, opts?: { target?: string; delay?: number }): Incident | null {\"]],[[\"          ?? this.spawnScenario(def, { target: 'e-akim', delay: 0, guided: true })\",\"          ?? this.spawnScenario(def, { delay: 0, guided: true });\"],[\"          ?? this.spawnScenario(def, { target: 'e-akim', delay: 0 })\",\"          ?? this.spawnScenario(def, { delay: 0 });\"]],[[\"        const cands = SCENARIOS.filter((x) => x.security && !x.workHoursOnly && x.minDay <= day && this.canSpawn(x.id));\"],[\"        const cands = SCENARIOS.filter((x) => x.security && !x.workHoursOnly && x.minDay <= day);\"]],[[\"      (x) => this.canSpawn(x.id) && x.minDay <= day && x.weight > 0 && !s.director.lastScenarios.includes(x.id) && !active.some((i) => i.scenario === x.id) && !(hasP1 && x.severity === 1) && !(hasSec && x.security) && !(day === 0 && x.severity === 1),\"],[\"      (x) => x.minDay <= day && x.weight > 0 && !s.director.lastScenarios.includes(x.id) && !active.some((i) => i.scenario === x.id) && !(hasP1 && x.severity === 1) && !(hasSec && x.security) && !(day === 0 && x.severity === 1),\"]],[[\"    if (!this.canSpawn(COLLATERAL.id)) return;\"],[]]],\"src/ui/StartScreen.tsx\":[[[\"import { browserIncidents } from './playableIncidents';\",\"\",\"const practiceScenarios = ADVANCED_SCENARIOS.filter((scenario) => !browserIncidents || browserIncidents.has(scenario.id));\"],[]],[[\"    const practice = practiceScenarios.find((scenario) => scenario.id === practiceId);\",\"    const g = Game.create(sd, { tutorial: !practice && tutorial, reproducible: repro, hintMode, browserIncidents });\"],[\"    const practice = ADVANCED_SCENARIOS.find((scenario) => scenario.id === practiceId);\",\"    const g = Game.create(sd, { tutorial: !practice && tutorial, reproducible: repro, hintMode });\"]],[[\"    { id: 'practice', label: t('Practice Incidents').toUpperCase(), disabled: practiceScenarios.length === 0, variant: showPractice ? 'default' : 'secondary', action: () => {\"],[\"    { id: 'practice', label: t('Practice Incidents').toUpperCase(), variant: showPractice ? 'default' : 'secondary', action: () => {\"]],[[\"          <p className=\\\"text-sm text-muted-foreground\\\">{t('Play with a mouse and keyboard.')} {t(desktop ? 'The Windows edition autosaves to this PC.' : 'Browser play includes up to 10 incidents. Refreshing resets progress and draws a new set.')}</p>\"],[\"          <p className=\\\"text-sm text-muted-foreground\\\">{t('Play with a mouse and keyboard.')} {t(desktop ? 'The Windows edition autosaves to this PC.' : 'Refreshing the page resets your progress.')}</p>\"]],[[\"                  {practiceScenarios.map((scenario) => <option key={scenario.id} value={scenario.id}>{t(scenario.name)}</option>)}\"],[\"                  {ADVANCED_SCENARIOS.map((scenario) => <option key={scenario.id} value={scenario.id}>{t(scenario.name)}</option>)}\"]]],\"src/ui/Drawers.tsx\":[[[\"import { browserIncidents } from './playableIncidents';\"],[]],[[\"        disabled={!game.canReplayTutorial()}\"],[]],[[\"        <p className=\\\"muted\\\">{t('Browser play includes up to 10 incidents. Refreshing resets progress and draws a new set.')}</p>\"],[\"        <p className=\\\"muted\\\">{t('Refreshing the page resets your progress.')}</p>\"]],[[\"            const g = Game.create(seed ? Number(seed) >>> 0 : (Math.random() * 2 ** 32) >>> 0, { tutorial: false, reproducible: repro, hintMode: st.hintMode, browserIncidents });\"],[\"            const g = Game.create(seed ? Number(seed) >>> 0 : (Math.random() * 2 ** 32) >>> 0, { tutorial: false, reproducible: repro, hintMode: st.hintMode });\"]]],\"website/dist/index.html\":[[[\"        <div><dt>Browser incidents</dt><dd>Up to 10 per session</dd></div>\"],[\"        <div><dt>Browser incidents</dt><dd>37 scenarios</dd></div>\"]],[[\"          <p>Choose Practice Incidents on the title screen to see the available options. The browser draws a new incident pool on each refresh.</p>\"],[\"          <p>Choose Practice Incidents on the title screen to see the available options.</p>\"]]]}")
+          remove = ["src/incidents/browserPool.ts","src/ui/playableIncidents.ts","tests/browserIncidents.test.ts"]
+          translations = json.loads("{\"Refreshing the page resets your progress.\":[\"Actualiser la page efface votre progression.\",\"刷新页面会重置游戏进度。\",\"Al recargar la página, se reinicia el progreso.\",\"Ricaricare la pagina azzera i progressi.\",\"ページを再読み込みすると進行状況がリセットされます。\",\"При обновлении страницы прогресс сбрасывается.\",\"Recarregar a página reinicia o progresso.\"],\"37 scenarios\":[\"37 scénarios\",\"37 个场景\",\"37 escenarios\",\"37 scenari\",\"37件のシナリオ\",\"37 сценариев\",\"37 cenários\"],\"Choose Practice Incidents on the title screen to see the available options.\":[\"Choisissez Incidents d’entraînement à l’écran titre pour voir les options.\",\"在标题界面选择“练习事件”查看可用选项。\",\"Elige Incidentes de práctica en la pantalla de inicio para ver las opciones.\",\"Scegli Incidenti di esercitazione nella schermata iniziale per vedere le opzioni.\",\"タイトル画面の「障害演習」で選択肢を確認できます。\",\"Выберите «Тренировочные инциденты» в главном меню, чтобы посмотреть варианты.\",\"Seleciona Incidentes de prática no ecrã inicial para veres as opções.\"]}")
+          catalogs = [["src/content/translations.json","Browser play includes up to 10 incidents. Refreshing resets progress and draws a new set.","Refreshing the page resets your progress."],["website/dist/assets/languages.js","Up to 10 per session","37 scenarios"],["website/dist/assets/languages.js","Choose Practice Incidents on the title screen to see the available options. The browser draws a new incident pool on each refresh.","Choose Practice Incidents on the title screen to see the available options."]]
+          
+          def edit(root=Path('.'), local=False):
+              for name, blocks in replacements.items():
+                  if local and name.startswith('website/'):
+                      continue
+                  if name.startswith('website/'):
+                      path = Path('../site/index.html')
+                  else:
+                      path = root / name
+                  source = path.read_text(encoding='utf-8')
+                  for before, after in blocks:
+                      # Standalone line edits need a newline boundary to keep adjacent text intact.
+                      old = '\n'.join(before) + '\n'
+                      new = '\n'.join(after) + '\n' if after else ''
+                      assert source.count(old) == 1, (name, old)
+                      source = source.replace(old, new, 1)
+                  path.write_bytes(source.encode('utf-8'))
+              for name in remove:
+                  (root / name).unlink()
+          def update_catalogs(root=Path('.'), website=Path('website/dist')):
+              for name, old, new in catalogs:
+                  if website is None and name.startswith('website/'):
+                      continue
+                  path = (website / 'assets/languages.js') if name.startswith('website/') else root / name
+                  prefix = '    ' if name.endswith('.js') else '  '
+                  text = path.read_text(encoding='utf-8')
+                  lines = text.splitlines(keepends=True)
+                  tag = prefix + json.dumps(old, ensure_ascii=False) + ':'
+                  count = sum(line.startswith(tag) for line in lines)
+                  assert count == 1, (name, old)
+                  value = prefix + json.dumps(new, ensure_ascii=False) + ': ' + json.dumps(translations[new], ensure_ascii=False) + ',\n'
+                  path.write_bytes(''.join(value if line.startswith(tag) else line for line in lines).encode('utf-8'))
+          
+          edit(local=True)
+          update_catalogs(website=None)
+          PY
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add src tests/browserIncidents.test.ts
+          git diff --cached --check
+          git commit -m 'Restore the full incident pool for browser games'
+          git push origin HEAD:refs/heads/packet-patrol-source
+          cd ../site
+          cp "$temp/index.html" index.html
+          cp "$temp/play/index.html" play/index.html
+          cp "$temp/assets/languages.js" assets/languages.js
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add index.html play/index.html assets/languages.js
+          git diff --cached --check
+          git commit -m 'Sync the full browser incident library'
+          git push origin HEAD:refs/heads/main
