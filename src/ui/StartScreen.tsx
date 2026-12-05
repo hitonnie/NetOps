@@ -8,9 +8,6 @@ import { SCENARIOS } from '../incidents/scenarios';
 import { Game, rankFor } from '../sim/game';
 import { gameIconUrl } from './icons';
 import { LanguagePicker, useLanguage } from './Language';
-import { browserIncidents } from './playableIncidents';
-
-const practiceScenarios = ADVANCED_SCENARIOS.filter((scenario) => !browserIncidents || browserIncidents.has(scenario.id));
 
 const FEATURES = [
   'A stateful network: VLANs, trunks, DHCP, DNS, routing, ACLs, NAT, Wi-Fi, PoE — your commands change it.',
@@ -44,8 +41,8 @@ export function StartScreen({ onStart }: { onStart: (g: Game) => void }) {
 
   const start = () => {
     const sd = seed ? Number(seed) >>> 0 : (Math.random() * 2 ** 32) >>> 0;
-    const practice = practiceScenarios.find((scenario) => scenario.id === practiceId);
-    const g = Game.create(sd, { tutorial: !practice && tutorial, reproducible: repro, hintMode, browserIncidents });
+    const practice = ADVANCED_SCENARIOS.find((scenario) => scenario.id === practiceId);
+    const g = Game.create(sd, { tutorial: !practice && tutorial, reproducible: repro, hintMode });
     if (practice && !g.startPractice(practice)) {
       setConfirmNew(false);
       setStartError('The practice incident failed to start. Choose another incident or try a new game.');
@@ -77,7 +74,7 @@ export function StartScreen({ onStart }: { onStart: (g: Game) => void }) {
       hint: 'Earned: hints cost tokens you win with fast fixes. Free: unlimited hints, lower scores.',
     },
     { id: 'options', label: t('Options').toUpperCase(), variant: options ? 'default' : 'secondary', action: () => setOptions((o) => !o), hint: 'Seed and reproducible mode' },
-    { id: 'practice', label: t('Practice Incidents').toUpperCase(), disabled: practiceScenarios.length === 0, variant: showPractice ? 'default' : 'secondary', action: () => {
+    { id: 'practice', label: t('Practice Incidents').toUpperCase(), variant: showPractice ? 'default' : 'secondary', action: () => {
       if (showPractice) setPracticeId('');
       setShowPractice(!showPractice);
     }, hint: 'Choose a CCNA incident to open at the start of your next game' },
@@ -109,7 +106,7 @@ export function StartScreen({ onStart }: { onStart: (g: Game) => void }) {
               </li>
             ))}
           </ul>}
-          <p className="text-sm text-muted-foreground">{t('Play with a mouse and keyboard.')} {t(desktop ? 'The Windows edition autosaves to this PC.' : 'Browser play includes up to 10 incidents. Refreshing resets progress and draws a new set.')}</p>
+          <p className="text-sm text-muted-foreground">{t('Play with a mouse and keyboard.')} {t(desktop ? 'The Windows edition autosaves to this PC.' : 'Refreshing the page resets your progress.')}</p>
         </section>
 
         <div ref={menuRef} className="start-menu flex min-w-0 justify-center">
@@ -128,7 +125,7 @@ export function StartScreen({ onStart }: { onStart: (g: Game) => void }) {
                 <label htmlFor="practice-incident">{t('First incident')}</label>
                 <select id="practice-incident" className="min-w-0 justify-self-stretch truncate" aria-describedby="practice-incident-help" value={practiceId} onChange={(e) => setPracticeId(e.target.value)}>
                   <option value="">{t('Normal shift')}</option>
-                  {practiceScenarios.map((scenario) => <option key={scenario.id} value={scenario.id}>{t(scenario.name)}</option>)}
+                  {ADVANCED_SCENARIOS.map((scenario) => <option key={scenario.id} value={scenario.id}>{t(scenario.name)}</option>)}
                 </select>
                 <p id="practice-incident-help" className="m-0 text-sm text-muted-foreground">{t('Choose an incident, then select New Game.')}</p>
               </div>

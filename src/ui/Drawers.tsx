@@ -1,5 +1,4 @@
 import { LanguagePicker, useLanguage } from './Language';
-import { browserIncidents } from './playableIncidents';
 import { useState } from 'react';
 import { XpBar } from '@/components/ui/8bit-xp-bar';
 import { money } from '../core/money';
@@ -512,7 +511,6 @@ function Settings() {
       <button
         className="btn small"
         onClick={() => game.replayTutorial()}
-        disabled={!game.canReplayTutorial()}
       >
         <Icon name="help" size={16} /> {t('Replay tutorial')}
       </button>
@@ -545,7 +543,7 @@ function Settings() {
           </div>
         </>
       ) : (
-        <p className="muted">{t('Browser play includes up to 10 incidents. Refreshing resets progress and draws a new set.')}</p>
+        <p className="muted">{t('Refreshing the page resets your progress.')}</p>
       )}
       <div className="section-title">{t('New game')}</div>
       <div className="muted" style={{ fontSize: 14.5 }}>
@@ -564,7 +562,7 @@ function Settings() {
           className="btn"
           confirmLabel="Click again — current progress is lost"
           onConfirm={() => {
-            const g = Game.create(seed ? Number(seed) >>> 0 : (Math.random() * 2 ** 32) >>> 0, { tutorial: false, reproducible: repro, hintMode: st.hintMode, browserIncidents });
+            const g = Game.create(seed ? Number(seed) >>> 0 : (Math.random() * 2 ** 32) >>> 0, { tutorial: false, reproducible: repro, hintMode: st.hintMode });
             if (desktop && !g.save()) {
               setGameMenuError('Save failed. Your current game is still open.');
               return;

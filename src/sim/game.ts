@@ -10,7 +10,6 @@ import { dayIndex, fmtClock, fmtDuration, isWeekend, MIN_PER_DAY, minuteOfDay } 
 import { complaint, type Failing, managerWelcome, NOISE, printerComplaint, thanks } from '../content/messages';
 import { SHOP, START_INVENTORY } from '../content/shop';
 import { COLLATERAL, SCENARIOS, scenarioById } from '../incidents/scenarios';
-import { BROWSER_INCIDENT_LIMIT } from '../incidents/browserPool';
 import type { ScenarioDef, ScenarioHost, SolutionStep } from '../incidents/types';
 import { isUnsaved, restoreStartup, snapshotConfig } from '../net/config';
 import { bootMinutes, NetEngine } from '../net/engine';
@@ -147,7 +146,7 @@ export class Game implements SimApi, ScenarioHost, PeopleHost {
   lastSavedAt: number | null = null;
   private saveListeners = new Set<(ok: boolean) => void>();
 
-  constructor(state: SavedGameState, private readonly browserIncidents?: ReadonlySet<string>) {
+  constructor(state: SavedGameState) {
     this.s = state;
     this.engine = new NetEngine(state.net);
     this.engine.onLog = null;
@@ -164,8 +163,8 @@ export class Game implements SimApi, ScenarioHost, PeopleHost {
     }
   }
 
-  static create(seed: number, opts: { tutorial: boolean; reproducible: boolean; hintMode: 'earned' | 'free'; browserIncidents?: ReadonlySet<string> }): Game {
-    const g = new Game(newState(seed, opts), opts.browserIncidents);
+  static create(seed: number, opts: { tutorial: boolean; reproducible: boolean; hintMode: 'earned' | 'free' }): Game {
+    const g = new Game(newState(seed, opts));
     // initial DHCP leases for every client
     for (const d of Object.values(g.s.net.devices)) if (d.host?.dhcp && d.kind !== 'server') dhcpRenew(g.engine, d.id);
     planDay(g.s, g.s.rng.people);
@@ -799,28 +798,13 @@ export class Game implements SimApi, ScenarioHost, PeopleHost {
   }
 
   replayTutorial(): void {
-    if (!this.canReplayTutorial()) return;
     const incident = this.tutorialIncident;
     const incidentId = incident?.status === 'resolved' ? undefined : incident?.id;
     this.s.tutorial = { step: 0, active: true, done: false, flags: {}, incidentId };
     this.touch();
   }
 
-  canReplayTutorial(): boolean {
-    return !this.browserIncidents ||
-      (this.s.director.counter < BROWSER_INCIDENT_LIMIT && !this.s.incidents.some((inc) => inc.scenario === 'port-shutdown' && inc.status === 'resolved'));
-  }
-
-  private canSpawn(id: string, guided = false): boolean {
-    return !this.browserIncidents || (
-      this.s.director.counter < BROWSER_INCIDENT_LIMIT &&
-      (guided || id === COLLATERAL.id || this.browserIncidents.has(id)) &&
-      !this.s.incidents.some((incident) => incident.scenario === id)
-    );
-  }
-
-  spawnScenario(def: ScenarioDef, opts?: { target?: string; delay?: number; guided?: boolean }): Incident | null {
-    if (!this.canSpawn(def.id, opts?.guided)) return null;
+  spawnScenario(def: ScenarioDef, opts?: { target?: string; delay?: number }): Incident | null {
     const inj = def.inject(this, opts);
     if (!inj) return null;
     this.invalidate();
@@ -902,8 +886,8 @@ export class Game implements SimApi, ScenarioHost, PeopleHost {
       if (s.tutorial.flags['tutorial-incident'] && !s.tutorial.incidentId) {
         const def = scenarioById('port-shutdown')!;
         const incident = s.incidents.find((inc) => inc.scenario === def.id && inc.status !== 'resolved')
-          ?? this.spawnScenario(def, { target: 'e-akim', delay: 0, guided: true })
-          ?? this.spawnScenario(def, { delay: 0, guided: true });
+          ?? this.spawnScenario(def, { target: 'e-akim', delay: 0 })
+          ?? this.spawnScenario(def, { delay: 0 });
         if (incident) s.tutorial.incidentId = incident.id;
       }
       return;
@@ -914,7 +898,7 @@ export class Game implements SimApi, ScenarioHost, PeopleHost {
     if (day >= 1 && s.director.nightSecurityDay !== day && (mod > 1170 || mod < 330) && active.length === 0) {
       s.director.nightSecurityDay = day;
       if (chance(s.rng.incidents, 0.3)) {
-        const cands = SCENARIOS.filter((x) => x.security && !x.workHoursOnly && x.minDay <= day && this.canSpawn(x.id));
+        const cands = SCENARIOS.filter((x) => x.security && !x.workHoursOnly && x.minDay <= day);
         const def = weighted(s.rng.incidents, cands.map((c) => ({ item: c, weight: c.weight })));
         if (def) this.spawnScenario(def);
       }
@@ -935,7 +919,7 @@ export class Game implements SimApi, ScenarioHost, PeopleHost {
     const hasSec = active.some((i) => i.security);
     const recentCats = s.director.lastScenarios.map((id) => scenarioById(id)?.category);
     const cands = SCENARIOS.filter(
-      (x) => this.canSpawn(x.id) && x.minDay <= day && x.weight > 0 && !s.director.lastScenarios.includes(x.id) && !active.some((i) => i.scenario === x.id) && !(hasP1 && x.severity === 1) && !(hasSec && x.security) && !(day === 0 && x.severity === 1),
+      (x) => x.minDay <= day && x.weight > 0 && !s.director.lastScenarios.includes(x.id) && !active.some((i) => i.scenario === x.id) && !(hasP1 && x.severity === 1) && !(hasSec && x.security) && !(day === 0 && x.severity === 1),
     );
     let spawned: Incident | null = null;
     for (let tries = 0; tries < 8 && !spawned; tries++) {
@@ -952,7 +936,6 @@ export class Game implements SimApi, ScenarioHost, PeopleHost {
   }
 
   private detectCollateral(): void {
-    if (!this.canSpawn(COLLATERAL.id)) return;
     const s = this.s;
     if (s.t < s.director.collateralCooldown) return;
     const unexplained: string[] = [];
