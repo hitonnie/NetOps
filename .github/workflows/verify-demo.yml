@@ -1,0 +1,90 @@
+name: Sync the published Packet Patrol demo
+on:
+  push:
+    branches: [verify-packet-patrol-demo]
+    paths: [.github/workflows/verify-demo.yml]
+permissions:
+  contents: write
+jobs:
+  sync:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: packet-patrol-source
+          path: game
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+          path: site
+      - name: Verify the live demo and sync the source and site
+        run: |
+          set -euo pipefail
+          scratch=$(mktemp -d)
+          mkdir -p "$scratch/play" "$scratch/assets"
+          base=https://packetpatrol.vercel.app
+          for try in {1..50}; do
+            if curl --fail --silent --show-error "$base/" -o "$scratch/index.html" &&
+               grep -Fq 'Free browser demo with 5 scenarios.' "$scratch/index.html"; then break; fi
+            sleep 5
+          done
+          grep -Fq 'Free browser demo with 5 scenarios.' "$scratch/index.html"
+          grep -Fq 'id="site-language"' "$scratch/index.html"
+          grep -Fq 'Packet-Patrol-Setup-1.0.6.exe' "$scratch/index.html"
+          curl --fail --silent --show-error "$base/play/index.html" -o "$scratch/play/index.html"
+          grep -Fq 'Free browser demo with 5 scenarios.' "$scratch/play/index.html"
+          curl --fail --silent --show-error "$base/assets/languages.js" -o "$scratch/assets/languages.js"
+          grep -Fq 'Jouer à la démo dans le navigateur' "$scratch/assets/languages.js"
+          cd game
+          python - <<'PY'
+          from pathlib import Path
+          import json
+          import sys
+          
+          website = Path(sys.argv[1]) if len(sys.argv) > 1 else None
+          changes = json.loads("{\"src/incidents/scenarios.ts\":[[[\"export function scenarioById(id: string): ScenarioDef | undefined {\"],[\"const demoScenarioIds = new Set(['port-shutdown', 'cable-unplugged', 'wrong-access-vlan', 'dhcp-wrong-gateway', 'dns-service-down']);\",\"export const DEMO_SCENARIOS = SCENARIOS.filter(({ id }) => demoScenarioIds.has(id));\",\"\",\"export function scenarioById(id: string): ScenarioDef | undefined {\"]]],\"src/sim/game.ts\":[[[\"import { COLLATERAL, SCENARIOS, scenarioById } from '../incidents/scenarios';\"],[\"import { COLLATERAL, DEMO_SCENARIOS, SCENARIOS, scenarioById } from '../incidents/scenarios';\"]],[[\"  constructor(state: SavedGameState) {\"],[\"  constructor(state: SavedGameState, readonly demo = false) {\"]],[[\"  static create(seed: number, opts: { tutorial: boolean; reproducible: boolean; hintMode: 'earned' | 'free' }): Game {\",\"    const g = new Game(newState(seed, opts));\"],[\"  static create(seed: number, opts: { tutorial: boolean; reproducible: boolean; hintMode: 'earned' | 'free'; demo?: boolean }): Game {\",\"    const g = new Game(newState(seed, opts), opts.demo);\"]],[[\"  spawnScenario(def: ScenarioDef, opts?: { target?: string; delay?: number }): Incident | null {\"],[\"  spawnScenario(def: ScenarioDef, opts?: { target?: string; delay?: number }): Incident | null {\",\"    if (this.demo && !DEMO_SCENARIOS.some(({ id }) => id === def.id)) return null;\"]],[[\"    s.director.lastScenarios = [...s.director.lastScenarios, def.id].slice(-5);\"],[\"    // A short history keeps the demo's small pool eligible for repeats.\",\"    s.director.lastScenarios = [...s.director.lastScenarios, def.id].slice(this.demo ? -2 : -5);\"]],[[\"    if (day >= 1 && s.director.nightSecurityDay !== day && (mod > 1170 || mod < 330) && active.length === 0) {\"],[\"    if (!this.demo && day >= 1 && s.director.nightSecurityDay !== day && (mod > 1170 || mod < 330) && active.length === 0) {\"]],[[\"    const cands = SCENARIOS.filter(\"],[\"    const cands = (this.demo ? DEMO_SCENARIOS : SCENARIOS).filter(\"]],[[\"  private detectCollateral(): void {\"],[\"  private detectCollateral(): void {\",\"    if (this.demo) return;\"]]],\"src/ui/StartScreen.tsx\":[[[\"import { SCENARIOS } from '../incidents/scenarios';\"],[\"import { DEMO_SCENARIOS, SCENARIOS } from '../incidents/scenarios';\"]],[[\"const FEATURES = [\"],[\"const FEATURES = [\"]],[[\"];\",\"\"],[\"];\",\"\",\"const practiceScenarios = desktop ? ADVANCED_SCENARIOS : DEMO_SCENARIOS;\",\"\"]],[[\"    const practice = ADVANCED_SCENARIOS.find((scenario) => scenario.id === practiceId);\",\"    const g = Game.create(sd, { tutorial: !practice && tutorial, reproducible: repro, hintMode });\"],[\"    const practice = practiceScenarios.find((scenario) => scenario.id === practiceId);\",\"    const g = Game.create(sd, { tutorial: !practice && tutorial, reproducible: repro, hintMode, demo: !desktop });\"]],[[\"          </ul>}\",\"          <p className=\\\"text-sm text-muted-foreground\\\">{t('Play with a mouse and keyboard.')} {t(desktop ? 'The Windows edition autosaves to this PC.' : 'Refreshing the page resets your progress.')}</p>\"],[\"          </ul>}\",\"          {!desktop && <p className=\\\"my-4 text-primary\\\">{t('Free browser demo with 5 scenarios. Download the Windows edition for all 37.')}</p>}\",\"          <p className=\\\"text-sm text-muted-foreground\\\">{t('Play with a mouse and keyboard.')} {t(desktop ? 'The Windows edition autosaves to this PC.' : 'Refreshing the page resets your progress.')}</p>\"]],[[\"                  {ADVANCED_SCENARIOS.map((scenario) => <option key={scenario.id} value={scenario.id}>{t(scenario.name)}</option>)}\"],[\"                  {practiceScenarios.map((scenario) => <option key={scenario.id} value={scenario.id}>{t(scenario.name)}</option>)}\"]]],\"src/ui/Drawers.tsx\":[[[\"            const g = Game.create(seed ? Number(seed) >>> 0 : (Math.random() * 2 ** 32) >>> 0, { tutorial: false, reproducible: repro, hintMode: st.hintMode });\"],[\"            const g = Game.create(seed ? Number(seed) >>> 0 : (Math.random() * 2 ** 32) >>> 0, { tutorial: false, reproducible: repro, hintMode: st.hintMode, demo: game.demo });\"]]],\"website/dist/index.html\":[[[\"            <a class=\\\"button button-primary\\\" href=\\\"#download\\\"><span class=\\\"icon icon-download\\\" aria-hidden=\\\"true\\\"></span> Get Packet Patrol</a>\",\"            <a class=\\\"button button-outline\\\" href=\\\"./play/index.html\\\"><span class=\\\"icon icon-play\\\" aria-hidden=\\\"true\\\"></span> Play in browser</a>\"],[\"            <a class=\\\"button button-primary\\\" href=\\\"#download\\\"><span class=\\\"icon icon-download\\\" aria-hidden=\\\"true\\\"></span> Get the full game</a>\",\"            <a class=\\\"button button-outline\\\" href=\\\"./play/index.html\\\"><span class=\\\"icon icon-play\\\" aria-hidden=\\\"true\\\"></span> Play the browser demo</a>\"]],[[\"          <p class=\\\"hero-platforms\\\">Free to play <span aria-hidden=\\\"true\\\">/</span> Windows x64 <span aria-hidden=\\\"true\\\">/</span> Desktop browser</p>\"],[\"          <p class=\\\"hero-platforms\\\">Free browser demo with 5 scenarios. Download the Windows edition for all 37.</p>\"]],[[\"        <div><dt>Browser incidents</dt><dd>37 scenarios</dd></div>\",\"        <div><dt>Device consoles</dt><dd>Cisco-style IOS, Windows, Linux</dd></div>\"],[\"        <div><dt>Browser demo</dt><dd>5 scenarios</dd></div>\",\"        <div><dt>Full Windows game</dt><dd>37 scenarios</dd></div>\"]],[[\"          <p class=\\\"section-intro\\\">Install the game on Windows or open the browser edition on a computer with a mouse and keyboard.</p>\"],[\"          <p class=\\\"section-intro\\\">Download the full Windows game for all 37 scenarios, offline play, and autosave.</p>\"]],[[\"            <a href=\\\"./play/index.html\\\"><span class=\\\"icon icon-play\\\" aria-hidden=\\\"true\\\"></span> Play in browser</a>\"],[\"            <a href=\\\"./play/index.html\\\"><span class=\\\"icon icon-play\\\" aria-hidden=\\\"true\\\"></span> Play the browser demo</a>\"]],[[\"          <p class=\\\"release-note\\\">Unsigned installer. If Windows blocks setup, use <a href=\\\"./play/index.html\\\">the browser edition</a>.</p>\"],[\"          <p class=\\\"release-note\\\">Unsigned installer. If Windows blocks setup, use <a href=\\\"./play/index.html\\\">the browser demo</a>.</p>\"]],[[\"          <p>Choose Practice Incidents on the title screen to see the available options.</p>\"],[\"          <p>Choose Practice Incidents on the title screen. The demo includes cable, switch port, VLAN, DHCP, and DNS faults. The full Windows game also includes advanced practice labs.</p>\"]]],\"tests/scenarios.test.ts\":[[[\"import { SCENARIOS } from '../src/incidents/scenarios';\"],[\"import { DEMO_SCENARIOS, SCENARIOS } from '../src/incidents/scenarios';\"]],[[\"describe('baseline simulation', () => {\"],[\"describe('browser demo', () => {\",\"  const options = { tutorial: false, reproducible: true, hintMode: 'earned' } as const;\",\"\",\"  it('starts each of the five advertised demo scenarios', () => {\",\"    expect(DEMO_SCENARIOS).toHaveLength(5);\",\"    for (const scenario of DEMO_SCENARIOS) {\",\"      const game = Game.create(12345, { ...options, demo: true });\",\"      expect(game.startPractice(scenario), scenario.id).toBe(true);\",\"      expect(game.openIncidents().map(({ scenario: id }) => id)).toEqual([scenario.id]);\",\"    }\",\"  });\",\"\",\"  it('keeps advanced practice in the full edition', () => {\",\"    const [advanced] = ADVANCED_SCENARIOS;\",\"    expect(Game.create(12345, { ...options, demo: true }).startPractice(advanced)).toBe(false);\",\"    expect(Game.create(12345, options).startPractice(advanced)).toBe(true);\",\"  });\",\"});\",\"\",\"describe('baseline simulation', () => {\"]]]}")
+          for name, parts in changes.items():
+              if name.startswith('website/dist/'):
+                  if website is None:
+                      continue
+                  path = website / name.removeprefix('website/dist/')
+              else:
+                  path = Path(name)
+              text = path.read_text(encoding='utf-8')
+              for before, after in parts:
+                  old = '\n'.join(before) + '\n'
+                  assert text.count(old) == 1, (name, before)
+                  text = text.replace(old, '\n'.join(after) + '\n' if after else '', 1)
+              path.write_bytes(text.encode('utf-8'))
+          from pathlib import Path
+          import json
+          translations = json.loads("{\"Get the full game\":[\"Obtenir le jeu complet\",\"获取完整版\",\"Consigue el juego completo\",\"Scarica il gioco completo\",\"完全版を入手\",\"Скачать полную игру\",\"Obter o jogo completo\"],\"Play the browser demo\":[\"Jouer à la démo dans le navigateur\",\"试玩浏览器演示版\",\"Jugar a la demo en el navegador\",\"Gioca alla demo nel browser\",\"ブラウザーで体験版をプレイ\",\"Играть в демоверсию в браузере\",\"Jogar a demo no navegador\"],\"Free browser demo with 5 scenarios. Download the Windows edition for all 37.\":[\"Démo gratuite dans le navigateur avec 5 scénarios. Téléchargez la version Windows pour accéder aux 37 scénarios.\",\"免费浏览器演示版包含 5 个场景。下载 Windows 版，即可体验全部 37 个场景。\",\"Demo gratuita en el navegador con 5 escenarios. Descarga la edición para Windows para jugar los 37.\",\"Demo gratuita nel browser con 5 scenari. Scarica la versione per Windows per accedere a tutti e 37.\",\"ブラウザー版は5つのシナリオを楽しめる無料体験版です。全37件はWindows版でプレイできます。\",\"Бесплатная демоверсия в браузере включает 5 сценариев. Все 37 сценариев доступны в версии для Windows.\",\"Demo gratuita no navegador com 5 cenários. Descarrega a edição Windows para jogar os 37.\"],\"Browser demo\":[\"Démo dans le navigateur\",\"浏览器演示版\",\"Demo en el navegador\",\"Demo nel browser\",\"ブラウザー体験版\",\"Демоверсия в браузере\",\"Demo no navegador\"],\"5 scenarios\":[\"5 scénarios\",\"5 个场景\",\"5 escenarios\",\"5 scenari\",\"5件のシナリオ\",\"5 сценариев\",\"5 cenários\"],\"Full Windows game\":[\"Jeu complet pour Windows\",\"Windows 完整版\",\"Juego completo para Windows\",\"Gioco completo per Windows\",\"Windows完全版\",\"Полная версия для Windows\",\"Jogo completo para Windows\"],\"Download the full Windows game for all 37 scenarios, offline play, and autosave.\":[\"Téléchargez le jeu complet pour Windows avec les 37 scénarios, le jeu hors ligne et la sauvegarde automatique.\",\"下载 Windows 完整版，体验全部 37 个场景、离线游玩和自动存档。\",\"Descarga el juego completo para Windows con los 37 escenarios, juego sin conexión y guardado automático.\",\"Scarica il gioco completo per Windows con tutti e 37 gli scenari, la modalità offline e il salvataggio automatico.\",\"Windows完全版では全37件をオフラインで遊べ、自動セーブも使えます。\",\"Скачайте полную версию для Windows с 37 сценариями, игрой без интернета и автосохранением.\",\"Descarrega o jogo completo para Windows com 37 cenários, jogo offline e gravação automática.\"],\"the browser demo\":[\"la démo dans le navigateur\",\"浏览器演示版\",\"la demo en el navegador\",\"la demo nel browser\",\"ブラウザー体験版\",\"демоверсию в браузере\",\"a demo no navegador\"],\"Choose Practice Incidents on the title screen. The demo includes cable, switch port, VLAN, DHCP, and DNS faults. The full Windows game also includes advanced practice labs.\":[\"Choisissez Incidents d’entraînement à l’écran titre. La démo couvre les pannes de câble, de port de commutateur, de VLAN, de DHCP et de DNS. Le jeu complet pour Windows propose aussi des exercices avancés.\",\"在标题界面选择“练习事件”。演示版包含网线、交换机端口、VLAN、DHCP 和 DNS 故障。Windows 完整版还包含高级练习。\",\"Elige Incidentes de práctica en la pantalla de inicio. La demo incluye fallos de cable, puerto de switch, VLAN, DHCP y DNS. El juego completo para Windows también incluye prácticas avanzadas.\",\"Scegli Incidenti di esercitazione nella schermata iniziale. La demo include guasti a cavi, porte dello switch, VLAN, DHCP e DNS. Il gioco completo per Windows include anche esercitazioni avanzate.\",\"タイトル画面で「障害演習」を選択します。体験版ではケーブル、スイッチポート、VLAN、DHCP、DNSの障害を扱います。Windows完全版には上級演習もあります。\",\"Выберите «Тренировочные инциденты» в главном меню. В демоверсии есть сбои кабеля, порта коммутатора, VLAN, DHCP и DNS. Полная версия для Windows также включает продвинутые задания.\",\"Seleciona Incidentes de prática no ecrã inicial. A demo inclui falhas de cabo, porta do switch, VLAN, DHCP e DNS. O jogo completo para Windows também inclui exercícios avançados.\"],\"Access port administratively shut down\":[\"Port d’accès désactivé\",\"接入端口被关闭\",\"Puerto de acceso deshabilitado\",\"Porta di accesso disabilitata\",\"アクセスポートが無効\",\"Порт доступа отключён\",\"Porta de acesso desativada\"],\"Desk cable knocked loose\":[\"Câble du poste débranché\",\"工位网线松脱\",\"Cable del puesto desconectado\",\"Cavo della postazione scollegato\",\"デスクのケーブルが抜けた\",\"Кабель на рабочем месте отсоединён\",\"Cabo do posto desligado\"],\"Typo in access VLAN after a desk move\":[\"VLAN d’accès erroné après un déplacement\",\"工位搬迁后接入 VLAN 配置错误\",\"VLAN de acceso incorrecta tras mover un puesto\",\"VLAN di accesso errata dopo uno spostamento\",\"席の移動後にアクセスVLANを誤設定\",\"Неверный VLAN доступа после переноса рабочего места\",\"VLAN de acesso incorreta após mudança de posto\"],\"Wrong default-router in DHCP pool\":[\"Passerelle incorrecte dans la plage DHCP\",\"DHCP 地址池中的默认网关错误\",\"Puerta de enlace incorrecta en el grupo DHCP\",\"Gateway errato nel pool DHCP\",\"DHCPプールのデフォルトゲートウェイが誤っている\",\"Неверный шлюз в пуле DHCP\",\"Gateway incorreto na pool DHCP\"],\"DNS service crashed\":[\"Service DNS arrêté\",\"DNS 服务崩溃\",\"Servicio DNS caído\",\"Servizio DNS bloccato\",\"DNSサービスが停止\",\"Служба DNS завершилась с ошибкой\",\"Serviço DNS em falha\"]}")
+          game = Path('src/content/translations.json')
+          s = game.read_text(encoding='utf-8').rstrip()
+          assert s.endswith('}')
+          game.write_bytes((s[:-1].rstrip() + ',\n' + ',\n'.join('  ' + json.dumps(k, ensure_ascii=False) + ': ' + json.dumps(v, ensure_ascii=False) for k,v in translations.items() if k == "Free browser demo with 5 scenarios. Download the Windows edition for all 37." or k in list(translations)[-5:]) + '\n}\n').encode('utf-8'))
+          if website is None:
+              sys.exit(0)
+          site = website / 'assets/languages.js'
+          s = site.read_text(encoding='utf-8')
+          tag = '  const messages = {\n'
+          assert s.count(tag) == 1
+          site.write_bytes(s.replace(tag, tag + ''.join('    ' + json.dumps(k, ensure_ascii=False) + ': ' + json.dumps(v, ensure_ascii=False) + ',\n' for k,v in list(translations.items())[:-5]), 1).encode('utf-8'))
+          PY
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add src tests/scenarios.test.ts
+          git diff --cached --check
+          git commit -m 'Limit browser play to five demo scenarios'
+          git push origin HEAD:refs/heads/packet-patrol-source
+          cd ../site
+          cp "$scratch/index.html" index.html
+          cp "$scratch/play/index.html" play/index.html
+          cp "$scratch/assets/languages.js" assets/languages.js
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add index.html play/index.html assets/languages.js
+          git diff --cached --check
+          git commit -m 'Sync the free browser demo'
+          git push origin HEAD:refs/heads/main
