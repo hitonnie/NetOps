@@ -12,6 +12,7 @@
   <link rel="icon" href="./favicon.svg" type="image/svg+xml">
   <link rel="stylesheet" href="./assets/site.css">
   <script src="./assets/site.js" defer></script>
+  <script src="./assets/languages.js" defer></script>
 </head>
 <body>
   <a class="skip-link" href="#main">Skip to content</a>
@@ -26,9 +27,22 @@
         <a href="#about">About</a>
         <a href="#screenshots">Screenshots</a>
         <a href="#faq">FAQ</a>
+        <a href="#download">Download</a>
         <a href="https://github.com/hitonnie/PacketPatrol">GitHub</a>
       </nav>
-      <a class="button button-small button-outline header-download" href="#download"><span class="icon icon-download" aria-hidden="true"></span> Download</a>
+      <label class="site-language" hidden>
+        <span class="language-label">Language</span>
+        <select id="site-language">
+          <option value="en" lang="en">English</option>
+          <option value="fr" lang="fr">Français</option>
+          <option value="zh-CN" lang="zh-CN">简体中文</option>
+          <option value="es" lang="es">Español</option>
+          <option value="it" lang="it">Italiano</option>
+          <option value="ja" lang="ja">日本語</option>
+          <option value="ru" lang="ru">Русский</option>
+          <option value="pt-PT" lang="pt-PT">Português</option>
+        </select>
+      </label>
     </div>
   </header>
 
@@ -61,7 +75,7 @@
 
     <div class="specs">
       <dl class="wrap specs-grid">
-        <div><dt>Browser incidents</dt><dd>37 scenarios</dd></div>
+        <div><dt>Browser incidents</dt><dd>Up to 10 per session</dd></div>
         <div><dt>Device consoles</dt><dd>Cisco-style IOS, Windows, Linux</dd></div>
         <div><dt>Controls</dt><dd>Mouse and keyboard</dd></div>
       </dl>
@@ -161,13 +175,13 @@
         <div class="release-card">
           <div class="release-card-head">
             <span class="platform-icon" aria-hidden="true"></span>
-            <div><h3>Windows installer</h3><p>x64 <span aria-hidden="true">/</span> v1.0.5 <span aria-hidden="true">/</span> 116 MiB</p></div>
+            <div><h3>Windows installer</h3><p>x64 <span aria-hidden="true">/</span> v1.0.6 <span aria-hidden="true">/</span> 116 MiB</p></div>
           </div>
-          <a class="button button-primary" href="https://github.com/hitonnie/PacketPatrol/releases/download/v1.0.5/Packet-Patrol-Setup-1.0.5.exe"><span class="icon icon-download" aria-hidden="true"></span> Download for Windows</a>
+          <a class="button button-primary" href="https://github.com/hitonnie/PacketPatrol/releases/download/v1.0.6/Packet-Patrol-Setup-1.0.6.exe"><span class="icon icon-download" aria-hidden="true"></span> Download for Windows</a>
           <p class="release-note">Unsigned installer. If Windows blocks setup, use <a href="./play/index.html">the browser edition</a>.</p>
           <details class="checksum">
             <summary>SHA-256 checksum</summary>
-            <code>5187ec1acef228cecf0ff3cf7c5052df4038153e30250bf338c5c316a6e1e9ed</code>
+            <code>4b8f8206846af49162bc9613376a115fdc513eaf0bf29090b09a16c5c5741e9b</code>
           </details>
         </div>
       </div>
@@ -187,7 +201,7 @@
         </details>
         <details>
           <summary>How do I practise a specific incident?</summary>
-          <p>In the browser edition, select Practice Incidents on the title screen. Choose a NAT/PAT, ACL, OSPF, EtherChannel, or router-on-a-stick fault, then select New Game.</p>
+          <p>Choose Practice Incidents on the title screen to see the available options. The browser draws a new incident pool on each refresh.</p>
         </details>
         <details>
           <summary>How do I start the Windows game?</summary>
@@ -208,7 +222,8 @@
       <div class="wrap policy-grid">
         <h2 id="privacy-title">Privacy policy</h2>
         <div>
-          <p>Packet Patrol has no sign-up forms or analytics scripts. The Windows game stores save files on your device. <a href="https://vercel.com/legal/privacy-notice">Vercel</a> processes requests when you visit the site.</p>
+          <p><span>Packet Patrol has no sign-up forms or analytics scripts. The Windows game stores save files on your device.</span> <a href="https://vercel.com/legal/privacy-notice">Vercel</a> processes requests when you visit the site.</p>
+          <p>The website stores only your language preference in your browser.</p>
           <p>GitHub handles requests when you download the installer, view the source, or report a bug. See the <a href="https://docs.github.com/en/site-policy/privacy-policies/github-general-privacy-statement">GitHub privacy statement</a>.</p>
         </div>
       </div>
@@ -217,7 +232,6 @@
 
   <footer class="site-footer">
     <div class="wrap footer-inner">
-      <p>Packet Patrol by <strong>Hanyani Tonny Makhubele</strong></p>
       <nav aria-label="Footer navigation">
         <a href="#download">Download</a>
         <a href="https://github.com/hitonnie/PacketPatrol">GitHub</a>

@@ -11,25 +11,37 @@ function isRegularClick(event) {
   return event.button === 0 && !event.ctrlKey && !event.metaKey && !event.shiftKey && !event.altKey;
 }
 
+function selectScreenshot(thumbnail) {
+  const { title, description, alt } = thumbnail.dataset;
+  galleryImage.src = thumbnail.href;
+  galleryImage.alt = alt;
+  galleryLabel.textContent = title;
+  galleryDescription.textContent = description;
+  galleryLink.href = thumbnail.href;
+  const enlarge = window.packetPatrolTranslate?.('Enlarge') ?? 'Enlarge';
+  galleryLink.setAttribute('aria-label', `${enlarge}: ${title}`);
+  for (const option of thumbnails) {
+    if (option === thumbnail) option.setAttribute('aria-current', 'true');
+    else option.removeAttribute('aria-current');
+  }
+}
+
 for (const thumbnail of thumbnails) {
   thumbnail.addEventListener('click', (event) => {
     if (!isRegularClick(event)) return;
     event.preventDefault();
-
-    const { title, description, alt } = thumbnail.dataset;
-    galleryImage.src = thumbnail.href;
-    galleryImage.alt = alt;
-    galleryLabel.textContent = title;
-    galleryDescription.textContent = description;
-    galleryLink.href = thumbnail.href;
-    galleryLink.setAttribute('aria-label', `Enlarge ${title} screenshot`);
-
-    for (const option of thumbnails) {
-      if (option === thumbnail) option.setAttribute('aria-current', 'true');
-      else option.removeAttribute('aria-current');
-    }
+    selectScreenshot(thumbnail);
   });
 }
+
+document.addEventListener('packet-patrol-language', () => {
+  const selected = thumbnails.find((thumbnail) => thumbnail.hasAttribute('aria-current'));
+  if (selected) selectScreenshot(selected);
+  if (lightbox.open) {
+    lightboxTitle.textContent = galleryLabel.textContent;
+    lightboxImage.alt = galleryImage.alt;
+  }
+});
 
 galleryLink.addEventListener('click', (event) => {
   if (!isRegularClick(event) || typeof lightbox.showModal !== 'function') return;

@@ -47,7 +47,9 @@ a { color: inherit; }
 .main-nav, .footer-inner nav { display: flex; flex-wrap: wrap; align-items: center; gap: clamp(1rem, 2.8vw, 2.6rem); }
 .main-nav a, .footer-inner nav a { font-size: .92rem; color: var(--muted); text-decoration: none; font-weight: 600; }
 .main-nav a:hover, .footer-inner nav a:hover { color: var(--accent); }
-.header-download { justify-self: end; }
+.site-language { justify-self: end; }
+.site-language select { max-inline-size: 9.5rem; padding: .45rem; color: var(--text); background: #142029; border: 1px solid #4a6151; border-radius: .3rem; font: inherit; }
+.language-label { position: absolute; width: 1px; height: 1px; clip-path: inset(50%); overflow: hidden; white-space: nowrap; }
 
 .button { display: inline-flex; align-items: center; justify-content: center; gap: .65rem; min-height: 3.25rem; padding: .7rem 1.2rem; border: 1px solid transparent; border-radius: .42rem; font-size: .94rem; line-height: 1.25; font-weight: 750; text-decoration: none; cursor: pointer; transition: background-color .16s ease, color .16s ease, border-color .16s ease; }
 .button-small { min-height: 2.55rem; padding: .52rem .82rem; font-size: .86rem; }
