@@ -562,7 +562,7 @@ function Settings() {
           className="btn"
           confirmLabel="Click again — current progress is lost"
           onConfirm={() => {
-            const g = Game.create(seed ? Number(seed) >>> 0 : (Math.random() * 2 ** 32) >>> 0, { tutorial: false, reproducible: repro, hintMode: st.hintMode });
+            const g = Game.create(seed ? Number(seed) >>> 0 : (Math.random() * 2 ** 32) >>> 0, { tutorial: false, reproducible: repro, hintMode: st.hintMode, demo: game.demo });
             if (desktop && !g.save()) {
               setGameMenuError('Save failed. Your current game is still open.');
               return;

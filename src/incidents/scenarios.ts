@@ -1560,6 +1560,9 @@ function emptyHostLite() {
 }
 
 
+const demoScenarioIds = new Set(['port-shutdown', 'cable-unplugged', 'wrong-access-vlan', 'dhcp-wrong-gateway', 'dns-service-down']);
+export const DEMO_SCENARIOS = SCENARIOS.filter(({ id }) => demoScenarioIds.has(id));
+
 export function scenarioById(id: string): ScenarioDef | undefined {
   if (id === 'collateral') return COLLATERAL;
   return SCENARIOS.find((s) => s.id === id);

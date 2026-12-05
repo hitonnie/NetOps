@@ -9,7 +9,7 @@ import { chance, int, makeRng, next, pick, range, type RngState, weighted } from
 import { dayIndex, fmtClock, fmtDuration, isWeekend, MIN_PER_DAY, minuteOfDay } from '../core/time';
 import { complaint, type Failing, managerWelcome, NOISE, printerComplaint, thanks } from '../content/messages';
 import { SHOP, START_INVENTORY } from '../content/shop';
-import { COLLATERAL, SCENARIOS, scenarioById } from '../incidents/scenarios';
+import { COLLATERAL, DEMO_SCENARIOS, SCENARIOS, scenarioById } from '../incidents/scenarios';
 import type { ScenarioDef, ScenarioHost, SolutionStep } from '../incidents/types';
 import { isUnsaved, restoreStartup, snapshotConfig } from '../net/config';
 import { bootMinutes, NetEngine } from '../net/engine';
@@ -146,7 +146,7 @@ export class Game implements SimApi, ScenarioHost, PeopleHost {
   lastSavedAt: number | null = null;
   private saveListeners = new Set<(ok: boolean) => void>();
 
-  constructor(state: SavedGameState) {
+  constructor(state: SavedGameState, readonly demo = false) {
     this.s = state;
     this.engine = new NetEngine(state.net);
     this.engine.onLog = null;
@@ -163,8 +163,8 @@ export class Game implements SimApi, ScenarioHost, PeopleHost {
     }
   }
 
-  static create(seed: number, opts: { tutorial: boolean; reproducible: boolean; hintMode: 'earned' | 'free' }): Game {
-    const g = new Game(newState(seed, opts));
+  static create(seed: number, opts: { tutorial: boolean; reproducible: boolean; hintMode: 'earned' | 'free'; demo?: boolean }): Game {
+    const g = new Game(newState(seed, opts), opts.demo);
     // initial DHCP leases for every client
     for (const d of Object.values(g.s.net.devices)) if (d.host?.dhcp && d.kind !== 'server') dhcpRenew(g.engine, d.id);
     planDay(g.s, g.s.rng.people);
@@ -805,6 +805,7 @@ export class Game implements SimApi, ScenarioHost, PeopleHost {
   }
 
   spawnScenario(def: ScenarioDef, opts?: { target?: string; delay?: number }): Incident | null {
+    if (this.demo && !DEMO_SCENARIOS.some(({ id }) => id === def.id)) return null;
     const inj = def.inject(this, opts);
     if (!inj) return null;
     this.invalidate();
@@ -842,7 +843,8 @@ export class Game implements SimApi, ScenarioHost, PeopleHost {
     if (inj.affected.length === 0 && def.id !== 'rogue-scanner' && !def.security) inc.severity = Math.max(inc.severity, 3) as Incident['severity'];
     if (def.id === 'dos-flood' && this.hasUpgrade('ddos')) inc.severity = 3;
     s.incidents.push(inc);
-    s.director.lastScenarios = [...s.director.lastScenarios, def.id].slice(-5);
+    // A short history keeps the demo's small pool eligible for repeats.
+    s.director.lastScenarios = [...s.director.lastScenarios, def.id].slice(this.demo ? -2 : -5);
     return inc;
   }
 
@@ -895,7 +897,7 @@ export class Game implements SimApi, ScenarioHost, PeopleHost {
     if (isWeekend(now)) return;
     const active = this.activeIncidents();
     // night-time security event (at most one per night, from day 2)
-    if (day >= 1 && s.director.nightSecurityDay !== day && (mod > 1170 || mod < 330) && active.length === 0) {
+    if (!this.demo && day >= 1 && s.director.nightSecurityDay !== day && (mod > 1170 || mod < 330) && active.length === 0) {
       s.director.nightSecurityDay = day;
       if (chance(s.rng.incidents, 0.3)) {
         const cands = SCENARIOS.filter((x) => x.security && !x.workHoursOnly && x.minDay <= day);
@@ -918,7 +920,7 @@ export class Game implements SimApi, ScenarioHost, PeopleHost {
     const hasP1 = active.some((i) => i.severity === 1);
     const hasSec = active.some((i) => i.security);
     const recentCats = s.director.lastScenarios.map((id) => scenarioById(id)?.category);
-    const cands = SCENARIOS.filter(
+    const cands = (this.demo ? DEMO_SCENARIOS : SCENARIOS).filter(
       (x) => x.minDay <= day && x.weight > 0 && !s.director.lastScenarios.includes(x.id) && !active.some((i) => i.scenario === x.id) && !(hasP1 && x.severity === 1) && !(hasSec && x.security) && !(day === 0 && x.severity === 1),
     );
     let spawned: Incident | null = null;
@@ -936,6 +938,7 @@ export class Game implements SimApi, ScenarioHost, PeopleHost {
   }
 
   private detectCollateral(): void {
+    if (this.demo) return;
     const s = this.s;
     if (s.t < s.director.collateralCooldown) return;
     const unexplained: string[] = [];

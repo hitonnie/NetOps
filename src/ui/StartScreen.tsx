@@ -4,7 +4,7 @@ import { money } from '../core/money';
 import { desktop } from '../core/platform';
 import { fmtClock, fmtDay } from '../core/time';
 import { ADVANCED_SCENARIOS } from '../incidents/advanced';
-import { SCENARIOS } from '../incidents/scenarios';
+import { DEMO_SCENARIOS, SCENARIOS } from '../incidents/scenarios';
 import { Game, rankFor } from '../sim/game';
 import { gameIconUrl } from './icons';
 import { LanguagePicker, useLanguage } from './Language';
@@ -15,6 +15,8 @@ const FEATURES = [
   '26 employees with schedules, meetings, coffee breaks — and opinions about the Wi-Fi.',
   'A budget, a manager, a shop, an inbox, a runbook — and a career ladder from Junior Tech to Architect.',
 ];
+
+const practiceScenarios = desktop ? ADVANCED_SCENARIOS : DEMO_SCENARIOS;
 
 export function StartScreen({ onStart }: { onStart: (g: Game) => void }) {
   const { t } = useLanguage();
@@ -41,8 +43,8 @@ export function StartScreen({ onStart }: { onStart: (g: Game) => void }) {
 
   const start = () => {
     const sd = seed ? Number(seed) >>> 0 : (Math.random() * 2 ** 32) >>> 0;
-    const practice = ADVANCED_SCENARIOS.find((scenario) => scenario.id === practiceId);
-    const g = Game.create(sd, { tutorial: !practice && tutorial, reproducible: repro, hintMode });
+    const practice = practiceScenarios.find((scenario) => scenario.id === practiceId);
+    const g = Game.create(sd, { tutorial: !practice && tutorial, reproducible: repro, hintMode, demo: !desktop });
     if (practice && !g.startPractice(practice)) {
       setConfirmNew(false);
       setStartError('The practice incident failed to start. Choose another incident or try a new game.');
@@ -106,6 +108,7 @@ export function StartScreen({ onStart }: { onStart: (g: Game) => void }) {
               </li>
             ))}
           </ul>}
+          {!desktop && <p className="my-4 text-primary">{t('Free browser demo with 5 scenarios. Download the Windows edition for all 37.')}</p>}
           <p className="text-sm text-muted-foreground">{t('Play with a mouse and keyboard.')} {t(desktop ? 'The Windows edition autosaves to this PC.' : 'Refreshing the page resets your progress.')}</p>
         </section>
 
@@ -125,7 +128,7 @@ export function StartScreen({ onStart }: { onStart: (g: Game) => void }) {
                 <label htmlFor="practice-incident">{t('First incident')}</label>
                 <select id="practice-incident" className="min-w-0 justify-self-stretch truncate" aria-describedby="practice-incident-help" value={practiceId} onChange={(e) => setPracticeId(e.target.value)}>
                   <option value="">{t('Normal shift')}</option>
-                  {ADVANCED_SCENARIOS.map((scenario) => <option key={scenario.id} value={scenario.id}>{t(scenario.name)}</option>)}
+                  {practiceScenarios.map((scenario) => <option key={scenario.id} value={scenario.id}>{t(scenario.name)}</option>)}
                 </select>
                 <p id="practice-incident-help" className="m-0 text-sm text-muted-foreground">{t('Choose an incident, then select New Game.')}</p>
               </div>

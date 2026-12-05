@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { ADVANCED_SCENARIOS } from '../src/incidents/advanced';
-import { SCENARIOS } from '../src/incidents/scenarios';
+import { DEMO_SCENARIOS, SCENARIOS } from '../src/incidents/scenarios';
 import { BRANCH } from '../src/net/branch';
 import { Game } from '../src/sim/game';
 import { deskOf } from '../src/world/employees';
@@ -35,6 +35,25 @@ function tick(g: Game, n: number) {
     g.minuteTick();
   }
 }
+
+describe('browser demo', () => {
+  const options = { tutorial: false, reproducible: true, hintMode: 'earned' } as const;
+
+  it('starts each of the five advertised demo scenarios', () => {
+    expect(DEMO_SCENARIOS).toHaveLength(5);
+    for (const scenario of DEMO_SCENARIOS) {
+      const game = Game.create(12345, { ...options, demo: true });
+      expect(game.startPractice(scenario), scenario.id).toBe(true);
+      expect(game.openIncidents().map(({ scenario: id }) => id)).toEqual([scenario.id]);
+    }
+  });
+
+  it('keeps advanced practice in the full edition', () => {
+    const [advanced] = ADVANCED_SCENARIOS;
+    expect(Game.create(12345, { ...options, demo: true }).startPractice(advanced)).toBe(false);
+    expect(Game.create(12345, options).startPractice(advanced)).toBe(true);
+  });
+});
 
 describe('baseline simulation', () => {
   it('runs a quiet morning without unexplained outages', () => {
