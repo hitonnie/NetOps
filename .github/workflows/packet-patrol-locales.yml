@@ -68,7 +68,7 @@ jobs:
                   continue
               path = Path(name)
               path.parent.mkdir(parents=True, exist_ok=True)
-              path.write_bytes(zlib.decompress(base64.b64decode(data)))
+              path.write_bytes(zlib.decompress(base64.b64decode(data)).replace(b'\r\n', b'\n'))
           lock = Path('package-lock.json')
           contents = json.loads(lock.read_bytes())
           assert contents['version'] == '1.0.5'
