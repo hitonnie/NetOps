@@ -8,13 +8,16 @@ const touchOnly = () => !!window.matchMedia?.(POINTER_QUERIES[0]).matches && !wi
 export function PcGate({ children }: { children: ReactNode }) {
   const [touch, setTouch] = useState(touchOnly);
   useEffect(() => {
+    // Once play is available, changing input devices must not discard the session.
+    if (!touch) return;
     const queries = POINTER_QUERIES.map((query) => window.matchMedia?.(query));
-    const onPointer = () => setTouch(touchOnly());
+    const onPointer = () => { if (!touchOnly()) setTouch(false); };
     for (const query of queries) query?.addEventListener?.('change', onPointer);
+    onPointer();
     return () => {
       for (const query of queries) query?.removeEventListener?.('change', onPointer);
     };
-  }, []);
+  }, [touch]);
 
   if (touch) {
     return (

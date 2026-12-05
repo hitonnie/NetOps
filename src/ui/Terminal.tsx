@@ -44,8 +44,12 @@ export function Terminal({ shell, autoFocus = true }: { shell: Shell; autoFocus?
       return;
     }
     if (e.key === 'Tab') {
-      e.preventDefault();
-      setInput(shell.complete(input));
+      if (e.shiftKey || e.altKey || e.ctrlKey || e.metaKey || !input.trim()) return;
+      const completed = shell.complete(input);
+      if (completed !== input) {
+        e.preventDefault();
+        setInput(completed);
+      }
       return;
     }
     if (e.key === '?' && shell.kind === 'ios' && !shell.busy) {

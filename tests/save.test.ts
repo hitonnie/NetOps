@@ -41,6 +41,14 @@ describe('saves', () => {
     expect(platform.desktop.readSave).toHaveBeenCalledWith(true);
   });
 
+  it('falls back when a primary save parses but is missing collections used in play', () => {
+    const game = newGame();
+    const backup = game.serialize();
+    const damaged = JSON.stringify({ ...game.s, seed: 9, settings: null, inbox: null });
+    platform.desktop.readSave.mockImplementation((fromBackup?: boolean) => fromBackup ? backup : damaged);
+    expect(Game.load()?.s.seed).toBe(game.s.seed);
+  });
+
   it('ignores existing browser saves and leaves browser storage untouched', () => {
     const game = newGame();
     const storage = { getItem: vi.fn(() => game.serialize()), setItem: vi.fn() };

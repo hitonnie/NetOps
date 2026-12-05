@@ -1666,6 +1666,13 @@ export class Game implements SimApi, ScenarioHost, PeopleHost {
         if (st.version > SAVE_VERSION) return null;
         if (st.version !== SAVE_VERSION) continue;
         if (!Number.isFinite(st.t) || !Number.isInteger(st.speed) || st.speed < 0 || st.speed >= SPEEDS.length) continue;
+        // The constructor only reads part of the save. Check the data used by
+        // the first render and simulation tick before accepting this candidate.
+        if (!st.settings || !st.stats || !st.rng?.misc || !st.director || !st.prodSamples || !st.inventory ||
+            !st.net?.devices || !st.net.links || !st.tutorial?.flags ||
+            ![st.score, st.budget, st.productivity, st.satisfaction].every(Number.isFinite) ||
+            ![st.employees, st.meetings, st.incidents, st.inbox, st.tasks, st.purchases,
+              st.prodHistory, st.manager, st.changes, st.feed, st.days].every(Array.isArray)) continue;
         return new Game(st);
       } catch {
         // A damaged file should not stop the next candidate from loading.
